@@ -24,7 +24,10 @@
   - LLM の役目は「構造を読む」ことだけ。命題への分割と関係の型は、表 [connectives.tsv](connectives.tsv)（接続表現 → 関係の型）で決まる
 
 1. [bin/llint_text_parse.sh](bin/llint_text_parse.sh) `<model>`: 文書から命題と関係の候補を直接抽出する（LLM: `claude -p`）。5W1H も付ける
-2. [bin/llint_text_tree.sh](bin/llint_text_tree.sh) `<model>`: 文書を節構造と句構造の S 式にする（LLM）。段落ごとに渡し、読めない出力は 3 回まで試す。木は 2 段（S と句）に限る
+2. [bin/llint_text_tree.sh](bin/llint_text_tree.sh) `<model>`: 文書を節構造と句構造の S 式にする。木は 2 段（S と句）に限る
+   - 判断（語の切り方・句・節の係り先）は LLM、手順（検査・括弧の組み立て）は Python。LLM は括弧を書かず、表（節・句・接続表現・捨てる語）で答える。長い文書で括弧の数を誤らないため
+   - 表の語をつなぐと本文（記号・空白を除く）に一致することを検査する。LLM は本文を切って分類するだけで、語を足す・落とす・書き換えることはできない。捨てた語は stderr に出す
+   - 段落ごとに渡し、表が検査に通らなければ誤りを添えて 3 回まで試す
 3. [bin/llint_tree_split.sh](bin/llint_tree_split.sh) `<connectives.tsv>`: S 式を命題と関係に分ける（決定的）。表に無い接続表現は警告する
 4. [bin/llint_proposition_edit.sh](bin/llint_proposition_edit.sh): 候補を端末で 1 件ずつ採用・棄却・修正し、確定分だけを出す（人間）
    - 終了コード: 0 = 確定、1 = 中断（出力なし）、2 = 入力の誤り
@@ -59,7 +62,7 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 - [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造・句構造（手書き。LLM の出力と比べる基準）
 - [examples/consultation_wait.md](examples/consultation_wait.md): note 記事「[いくつかの命題から導く「診察待ち苦痛ゼロ」の仕組み](https://note.com/kisaburo_y/n/n3b5cb4ece2ff)」の Claude の回答部分
 - [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題間の関係は無い）
-- [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す）
+- [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す。表方式の出力。S 式を直接書かせた版は git の履歴にある）
 - [examples/ffmpeg_doc_apt.props.jsonl](examples/ffmpeg_doc_apt.props.jsonl): 一致判定の弱点の例（「apt」が「コンテナ」に誤って一致する）
 
 ## 6. 分かっている課題
@@ -72,6 +75,8 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 6. software_install.wm に署名がまだ無い
 7. 記事 082 で見えた課題:
    - LLM が従属節と主節の向きを取り違える（「X であれば Y」の X を結論側に置く等）。誤った向きがそのまま「飛躍」として出る
+   - S 式を直接書かせていた版では、LLM が本文に無い語を足していた（例「診察待ちの辛さは重なるから」）。表と本文の照合で防いだ
+   - 照合のため語は書かれた形のまま（「入れれば」→「入れ」＋「れば」）。原形にしないので `tree` の一致が落ちうる。接続表現の欄に内容語が入ることがある（「通知 を 待つ 60分 と」）
    - 表に無い接続表現が多い（と・ことで・によって・からです・以上 等）。どれを表に足すかはヒトの判断
    - `embed` のしきい値 0.6 は ffmpeg の例では良いが、同じ話題の文どうしが 0.6〜0.7 になる文書では誤一致する
    - 前提だけの .wm（関係なし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「結論が前提から導けるか、前提以外に何を使ったか」を見る規則がまだ無い
