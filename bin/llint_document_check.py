@@ -1,7 +1,7 @@
 # 文書の命題グラフ(stdin)を世界モデル(.wm)と照合し、飛躍・矛盾・未充足の前提を報告する。
 # llint_document_check.sh から呼ばれる。LLM は使わない(決定的な従来アルゴリズム)。
 # 「演繹は厳密に、一致はアバウトに」:
-#   一致判定 = しきい値以上で最も近い .wm の命題(アバウト)。近さは 2 通り(引数 matcher で選ぶ):
+#   一致判定 = しきい値以上で最も近い .wm の命題(アバウト)。近さは 4 通り(引数 matcher で選ぶ):
 #     text: 文の文字バイグラムの Jaccard 係数
 #     w5h1: 両方が持つ 5W1H の欄ごとの Jaccard 係数の平均。片方にしか無い欄は比べない(指定なし=何でもよい)。
 #           両方に 5W1H が無い・共通の欄が無いときは text で比べる
@@ -9,7 +9,10 @@
 #           近さ = 0.6 × 述語どうしの近さ + 0.4 × 項どうしの近さ(各項の最も近い相手との平均を両方向で平均)。
 #           語は内容語だけを使う(格助詞・係助詞・「です」等を除く)。否定は残し、「ません」は「ない」にそろえる。
 #           両方に木が無いときは text で比べる
-#   置き換え(tree のときだけ): .wm に「X は Y だ」の形の命題(主語 1 つ + 「だ/である/です」で終わる述語)があれば、
+#     embed: 文の埋め込みベクトルのコサイン類似度(手元の多言語モデル、llint_embed.py)。言い換えを拾う(アバウト)。
+#           ただし否定・肯定は木の述語から決定的に取り出し、食い違えば一致度 0 にする(厳密)。
+#           文は木の表層(置き換え後の木なら置き換え後の表層)。木が無ければ text の文で、否定は比べない
+#   置き換え(tree・embed のとき): .wm に「X は Y だ」の形の命題(主語 1 つ + 「だ/である/です」で終わる述語)があれば、
 #     文書の命題の木の語 X を Y に置き換えた木も一致の候補にする。一致度には置き換えに使った命題の確信度を掛け、
 #     どの命題で置き換えたか(via)を指摘に残す。X は 1 語のみ、置き換えは 1 段のみ(連鎖しない)
 #   照合規則 = 下の 4 つの規則をそのまま適用する(厳密)。一致度は指摘の確信度(score)に掛け合わせる
@@ -23,7 +26,7 @@ import re
 import sys
 
 from llint_records import RecordError, load_file, parse_lines
-from llint_sexpr import children, parse_one, to_string, words
+from llint_sexpr import children, parse_one, surface, to_string, words
 
 STRENGTH = ("implies", "causes")
 
@@ -116,7 +119,32 @@ def variants(prop, isas):
             yield {**prop, "tree": to_string(nt)}, w["conf"], w["id"]
 
 
+NEGATIONS = ("ない", "ません", "ず", "ぬ", "なかった", "ませんでした")
+EMBEDDER = None
+
+
+def polarity(t):
+    """述語(節の木の右端の子)に含まれる否定の数の偶奇。True = 否定。"""
+    pred, _ = split_clause(parse_one(t))
+    pw = [pred] if isinstance(pred, str) else words(pred)
+    return sum(1 for w in pw if w.endswith(NEGATIONS)) % 2 == 1
+
+
+def embed_sim(a, b):
+    global EMBEDDER
+    if EMBEDDER is None:
+        from llint_embed import Embedder
+        EMBEDDER = Embedder()
+    if "tree" in a and "tree" in b and polarity(a["tree"]) != polarity(b["tree"]):
+        return 0.0
+    def sentence(p):
+        return surface(parse_one(p["tree"])) if "tree" in p else p["text"]
+    return EMBEDDER.sim(sentence(a), sentence(b))
+
+
 def prop_sim(a, b, matcher):
+    if matcher == "embed":
+        return embed_sim(a, b)
     if matcher == "tree" and "tree" in a and "tree" in b:
         return tree_sim(a["tree"], b["tree"])
     if matcher == "w5h1":
@@ -129,7 +157,7 @@ def prop_sim(a, b, matcher):
 
 def best_match(prop, wm_props, threshold, matcher, isas):
     best, score, via = None, 0.0, None
-    for v, k, v_id in (variants(prop, isas) if matcher == "tree" else [(prop, 1.0, None)]):
+    for v, k, v_id in (variants(prop, isas) if matcher in ("tree", "embed") else [(prop, 1.0, None)]):
         for w in wm_props.values():
             if v_id == w["id"]:
                 continue
