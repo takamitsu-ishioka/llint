@@ -24,7 +24,7 @@
   - LLM の役目は「構造を読む」ことだけ。命題への分割と関係の型は、表 [connectives.tsv](connectives.tsv)（接続表現 → 関係の型）で決まる
 
 1. [bin/llint_text_parse.sh](bin/llint_text_parse.sh) `<model>`: 文書から命題と関係の候補を直接抽出する（LLM: `claude -p`）。5W1H も付ける
-2. [bin/llint_text_tree.sh](bin/llint_text_tree.sh) `<model>`: 文書を節構造と句構造の S 式にする（LLM）。言い直しがあれば最後の正しい版を採る
+2. [bin/llint_text_tree.sh](bin/llint_text_tree.sh) `<model>`: 文書を節構造と句構造の S 式にする（LLM）。段落ごとに渡し、読めない出力は 3 回まで試す。木は 2 段（S と句）に限る
 3. [bin/llint_tree_split.sh](bin/llint_tree_split.sh) `<connectives.tsv>`: S 式を命題と関係に分ける（決定的）。表に無い接続表現は警告する
 4. [bin/llint_proposition_edit.sh](bin/llint_proposition_edit.sh): 候補を端末で 1 件ずつ採用・棄却・修正し、確定分だけを出す（人間）
    - 終了コード: 0 = 確定、1 = 中断（出力なし）、2 = 入力の誤り
@@ -57,6 +57,9 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 - [examples/ffmpeg_doc.md](examples/ffmpeg_doc.md): 飛躍を含む文書
 - [examples/ffmpeg_doc.props.jsonl](examples/ffmpeg_doc.props.jsonl): その命題グラフ（手書き）。飛躍と足りない前提が見つかる
 - [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造・句構造（手書き。LLM の出力と比べる基準）
+- [examples/consultation_wait.md](examples/consultation_wait.md): note 記事「[いくつかの命題から導く「診察待ち苦痛ゼロ」の仕組み](https://note.com/kisaburo_y/n/n3b5cb4ece2ff)」の Claude の回答部分
+- [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題間の関係は無い）
+- [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す）
 - [examples/ffmpeg_doc_apt.props.jsonl](examples/ffmpeg_doc_apt.props.jsonl): 一致判定の弱点の例（「apt」が「コンテナ」に誤って一致する）
 
 ## 6. 分かっている課題
@@ -66,4 +69,9 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 3. `embed` は様相を区別しない（「起きる」と「起きることがある」が 0.98）。否定以外の厳密化は未着手
 4. `embed` はモデルの読み込みに約 2 秒・約 680MB を使う
 5. `w5h1` では、LLM が「A ならば B」を 1 命題にまとめて飛躍が見えなくなる（二層方式では起きない）
-6. .wm に署名がまだ無い
+6. software_install.wm に署名がまだ無い
+7. 記事 082 で見えた課題:
+   - LLM が従属節と主節の向きを取り違える（「X であれば Y」の X を結論側に置く等）。誤った向きがそのまま「飛躍」として出る
+   - 表に無い接続表現が多い（と・ことで・によって・からです・以上 等）。どれを表に足すかはヒトの判断
+   - `embed` のしきい値 0.6 は ffmpeg の例では良いが、同じ話題の文どうしが 0.6〜0.7 になる文書では誤一致する
+   - 前提だけの .wm（関係なし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「結論が前提から導けるか、前提以外に何を使ったか」を見る規則がまだ無い
