@@ -1,13 +1,13 @@
 {"kind": "meta", "name": "software_install", "proposed_by": "AI (Claude Code)", "signed_by": null, "note": "PoC のテスト用。論文の FFmpeg の例から AI が起こした。ヒトの署名はまだ無い"}
-{"kind": "prop", "id": "w1", "text": "FFmpegを依存関係の問題なしに使いたい", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegを使う", "how": "依存関係の問題なしに", "why": "動画を変換したい"}}
-{"kind": "prop", "id": "w2", "text": "静的リンク版のFFmpegバイナリを1本ダウンロードして実行する", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegのバイナリを実行する", "how": "静的リンク版を1本ダウンロードして"}}
-{"kind": "prop", "id": "w3", "text": "静的リンク版のバイナリは共有ライブラリに依存しない", "conf": 1.0, "w5h1": {"who": "静的リンク版のバイナリ", "what": "共有ライブラリに依存しない"}}
-{"kind": "prop", "id": "w4", "text": "依存関係の問題が起きない", "conf": 1.0, "w5h1": {"what": "依存関係の問題が起きない"}}
-{"kind": "prop", "id": "w5", "text": "パッケージマネージャーでFFmpegをインストールする", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegをインストールする", "how": "パッケージマネージャーで"}}
-{"kind": "prop", "id": "w6", "text": "管理者権限がある", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "管理者権限がある"}}
-{"kind": "prop", "id": "w7", "text": "依存関係の問題が起きることがある", "conf": 1.0, "w5h1": {"what": "依存関係の問題が起きることがある"}}
-{"kind": "prop", "id": "w8", "text": "コンテナでFFmpegを動かす", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegを動かす", "how": "コンテナで"}}
-{"kind": "prop", "id": "w9", "text": "コンテナランタイムがインストールされている", "conf": 1.0, "w5h1": {"what": "コンテナランタイムがインストールされている"}}
+{"kind": "prop", "id": "w1", "text": "FFmpegを依存関係の問題なしに使いたい", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegを使う", "how": "依存関係の問題なしに", "why": "動画を変換したい"}, "tree": "(S (NP FFmpeg を) (PP 依存関係 の 問題 なし に) (VP 使い たい))"}
+{"kind": "prop", "id": "w2", "text": "静的リンク版のFFmpegバイナリを1本ダウンロードして実行する", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegのバイナリを実行する", "how": "静的リンク版を1本ダウンロードして"}, "tree": "(S (NP 静的リンク版 の FFmpeg バイナリ を) (NP 1本) (VP ダウンロードし て 実行する))"}
+{"kind": "prop", "id": "w3", "text": "静的リンク版のバイナリは共有ライブラリに依存しない", "conf": 1.0, "w5h1": {"who": "静的リンク版のバイナリ", "what": "共有ライブラリに依存しない"}, "tree": "(S (NP 静的リンク版 の バイナリ は) (PP 共有ライブラリ に) (VP 依存し ない))"}
+{"kind": "prop", "id": "w4", "text": "依存関係の問題が起きない", "conf": 1.0, "w5h1": {"what": "依存関係の問題が起きない"}, "tree": "(S (NP 依存関係 の 問題 が) (VP 起き ない))"}
+{"kind": "prop", "id": "w5", "text": "パッケージマネージャーでFFmpegをインストールする", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegをインストールする", "how": "パッケージマネージャーで"}, "tree": "(S (PP パッケージマネージャー で) (NP FFmpeg を) (VP インストールする))"}
+{"kind": "prop", "id": "w6", "text": "管理者権限がある", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "管理者権限がある"}, "tree": "(S (NP 管理者権限 が) (VP ある))"}
+{"kind": "prop", "id": "w7", "text": "依存関係の問題が起きることがある", "conf": 1.0, "w5h1": {"what": "依存関係の問題が起きることがある"}, "tree": "(S (NP 依存関係 の 問題 が) (VP 起きる こと が ある))"}
+{"kind": "prop", "id": "w8", "text": "コンテナでFFmpegを動かす", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegを動かす", "how": "コンテナで"}, "tree": "(S (PP コンテナ で) (NP FFmpeg を) (VP 動かす))"}
+{"kind": "prop", "id": "w9", "text": "コンテナランタイムがインストールされている", "conf": 1.0, "w5h1": {"what": "コンテナランタイムがインストールされている"}, "tree": "(S (NP コンテナランタイム が) (VP インストールされ て いる))"}
 {"kind": "rel", "from": "w2", "to": "w3", "type": "implies"}
 {"kind": "rel", "from": "w3", "to": "w4", "type": "implies"}
 {"kind": "rel", "from": "w5", "to": "w6", "type": "requires"}

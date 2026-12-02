@@ -1,0 +1,6 @@
+(doc
+  (clause (S (NP 依存関係 の 問題 は) (VP 起き ません))
+    (sub れば (clause (S (PP apt で) (NP ffmpeg を) (VP 入れる)))))
+  (clause (S (NP もっと 手軽 なの は) (VP (S (NP 静的リンク版 の バイナリ を) (NP 1本) (VP ダウンロードする)) こと です)))
+  (clause (S (PP 静的リンク版 で は) (NP 依存関係 の 問題 が) (VP 起き ません))
+    (sub ので (clause (S (NP 静的リンク版 は) (PP 共有ライブラリ に) (VP 依存し ない))))))

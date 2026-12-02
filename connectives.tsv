@@ -1,0 +1,11 @@
+connective	type	note
+ば	implies	条件（仮定）
+れば	implies	条件（仮定）
+ならば	implies	条件（仮定）
+なら	implies	条件（仮定）
+たら	implies	条件（仮定）
+場合	implies	「〜場合」
+ので	causes	原因・理由
+から	causes	原因・理由
+ため	causes	原因・理由（目的の「ため」とは区別できない）
+には	requires	「A するには B が要る」。sub（A）→ main（B）の向きで、A requires B になる

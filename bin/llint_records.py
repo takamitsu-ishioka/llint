@@ -4,11 +4,14 @@
 #   {"kind": "prop", "id": "...", "text": "...", "conf": 0.0〜1.0, "w5h1": {...}}   命題
 #     w5h1(省略可): 5W1H の構造。キーは who/what/when/where/why/how のうち必要なものだけ。値は文字列。
 #     when には時だけでなく条件(「〜の場合」)も入れる。text は人間が読むための文のまま残す
+#     tree(省略可): 命題の句構造の木(S 式の文字列、llint_sexpr.py)。主要部は右端
 #   {"kind": "rel",  "from": "<prop id>", "to": "<prop id>", "type": "<REL_TYPES>"}  命題間の関係
 # 命題は厳密に定義しない(一致判定はアバウトに行う)。関係の向き: from が前提側、to が結論側。
 # requires は「from が成り立つには to が要る」。contradicts は向きを問わない。
 import json
 import sys
+
+from llint_sexpr import SexprError, parse_one
 
 REL_TYPES = ("implies", "causes", "requires", "contradicts", "instance_of")
 W5H1_KEYS = ("who", "what", "when", "where", "why", "how")
@@ -50,6 +53,13 @@ def parse_lines(lines, source):
                     raise RecordError(f"{where}: w5h1 must map {'/'.join(W5H1_KEYS)} to non-empty strings")
                 if frame:
                     props[pid]["w5h1"] = {k: frame[k] for k in W5H1_KEYS if k in frame}
+            tree = r.get("tree")
+            if tree is not None:
+                try:
+                    parse_one(tree)
+                except SexprError as ex:
+                    raise RecordError(f"{where}: tree is not a valid S-expression: {ex}")
+                props[pid]["tree"] = tree
         elif kind == "rel":
             if r.get("type") not in REL_TYPES:
                 raise RecordError(f"{where}: unknown rel type: {r.get('type')}")

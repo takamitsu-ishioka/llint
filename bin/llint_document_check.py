@@ -5,6 +5,10 @@
 #     text: 文の文字バイグラムの Jaccard 係数
 #     w5h1: 両方が持つ 5W1H の欄ごとの Jaccard 係数の平均。片方にしか無い欄は比べない(指定なし=何でもよい)。
 #           両方に 5W1H が無い・共通の欄が無いときは text で比べる
+#     tree: 句構造の木(S 式)で比べる。節の木の右端の子を述語、残りの子を項とみなす(日本語は主要部後置)。
+#           近さ = 0.6 × 述語どうしの近さ + 0.4 × 項どうしの近さ(各項の最も近い相手との平均を両方向で平均)。
+#           語は内容語だけを使う(格助詞・係助詞・「です」等を除く)。否定は残し、「ません」は「ない」にそろえる。
+#           両方に木が無いときは text で比べる
 #   照合規則 = 下の 4 つの規則をそのまま適用する(厳密)。一致度は指摘の確信度(score)に掛け合わせる
 # 規則:
 #   unsupported_inference: 文書の implies/causes A→B に対し、.wm 上に対応する implies/causes の経路が無い(飛躍)
@@ -16,6 +20,7 @@ import re
 import sys
 
 from llint_records import RecordError, load_file, parse_lines
+from llint_sexpr import children, parse_one, words
 
 STRENGTH = ("implies", "causes")
 
@@ -30,7 +35,37 @@ def sim(a, b):
     return len(x & y) / len(x | y) if x | y else 0.0
 
 
+FUNCTION_WORDS = {"は", "が", "を", "に", "で", "と", "も", "の", "へ", "です", "ます", "だ", "こと", "なの"}
+NORMALIZE = {"ません": "ない"}
+
+
+def content(t):
+    return "".join(NORMALIZE.get(w, w) for w in words(t) if w not in FUNCTION_WORDS)
+
+
+def split_clause(tree):
+    kids = children(tree)
+    return (kids[-1], kids[:-1]) if kids else (tree, [])
+
+
+def args_sim(xs, ys):
+    if not xs or not ys:
+        return None
+    def one_way(aa, bb):
+        return sum(max(sim(content(a), content(b)) for b in bb) for a in aa) / len(aa)
+    return (one_way(xs, ys) + one_way(ys, xs)) / 2
+
+
+def tree_sim(a, b):
+    (pa, xa), (pb, xb) = split_clause(parse_one(a)), split_clause(parse_one(b))
+    ps = sim(content(pa), content(pb))
+    xs = args_sim(xa, xb)
+    return ps if xs is None else 0.6 * ps + 0.4 * xs
+
+
 def prop_sim(a, b, matcher):
+    if matcher == "tree" and "tree" in a and "tree" in b:
+        return tree_sim(a["tree"], b["tree"])
     if matcher == "w5h1":
         fa, fb = a.get("w5h1", {}), b.get("w5h1", {})
         shared = [k for k in fa if k in fb]
