@@ -1,0 +1,17 @@
+{"kind": "meta", "name": "software_install", "proposed_by": "AI (Claude Code)", "signed_by": null, "note": "PoC のテスト用。論文の FFmpeg の例から AI が起こした。ヒトの署名はまだ無い"}
+{"kind": "prop", "id": "w1", "text": "FFmpegを依存関係の問題なしに使いたい", "conf": 1.0}
+{"kind": "prop", "id": "w2", "text": "静的リンク版のFFmpegバイナリを1本ダウンロードして実行する", "conf": 1.0}
+{"kind": "prop", "id": "w3", "text": "静的リンク版のバイナリは共有ライブラリに依存しない", "conf": 1.0}
+{"kind": "prop", "id": "w4", "text": "依存関係の問題が起きない", "conf": 1.0}
+{"kind": "prop", "id": "w5", "text": "パッケージマネージャーでFFmpegをインストールする", "conf": 1.0}
+{"kind": "prop", "id": "w6", "text": "管理者権限がある", "conf": 1.0}
+{"kind": "prop", "id": "w7", "text": "依存関係の問題が起きることがある", "conf": 1.0}
+{"kind": "prop", "id": "w8", "text": "コンテナでFFmpegを動かす", "conf": 1.0}
+{"kind": "prop", "id": "w9", "text": "コンテナランタイムがインストールされている", "conf": 1.0}
+{"kind": "rel", "from": "w2", "to": "w3", "type": "implies"}
+{"kind": "rel", "from": "w3", "to": "w4", "type": "implies"}
+{"kind": "rel", "from": "w5", "to": "w6", "type": "requires"}
+{"kind": "rel", "from": "w5", "to": "w7", "type": "implies"}
+{"kind": "rel", "from": "w7", "to": "w4", "type": "contradicts"}
+{"kind": "rel", "from": "w8", "to": "w4", "type": "implies"}
+{"kind": "rel", "from": "w8", "to": "w9", "type": "requires"}

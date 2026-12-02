@@ -1,0 +1,51 @@
+#!/bin/bash
+# 自然言語の文書(stdin)から、命題と関係の候補を LLM(claude -p)で抽出し、JSON Lines で stdout に出す。
+# 出力は候補であって確定ではない。確定は llint_proposition_edit.sh で人間が行う。
+# 関係の型: implies / causes / requires / contradicts / instance_of(llint_records.py を参照)。
+set -euo pipefail
+
+BASENAME="$(basename "$0")"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+now() { TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M:%S(JST)'; }
+
+usage() {
+  {
+    echo "$BASENAME: $1"
+    echo "usage: $BASENAME <model> < document.txt > propositions.jsonl"
+    echo "example: $BASENAME sonnet < examples/ffmpeg_doc.md > _ffmpeg_doc.props.jsonl"
+    echo
+    awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"
+  } >&2
+}
+
+if [ "$#" -ne 1 ]; then
+  usage "Wrong number of arguments"
+  exit 1
+fi
+model="$1"
+if [ -t 0 ]; then
+  usage "stdin is required"
+  exit 1
+fi
+
+system_prompt='You extract a proposition graph from a document. Output JSON Lines only: one JSON object per line, no code fences, no commentary.
+Record kinds:
+{"kind":"prop","id":"d1","text":"<one atomic proposition, in the language of the document>","conf":<0..1, how surely the document asserts it>}
+{"kind":"rel","from":"<prop id>","to":"<prop id>","type":"implies|causes|requires|contradicts|instance_of"}
+Rules:
+- One proposition = one claim, action, or condition. Keep the wording close to the document.
+- ids are d1, d2, ... in order of appearance.
+- Direction: from is the premise side, to is the conclusion side. "requires": from needs to.
+- Extract only relations the document itself asserts. Do not add knowledge that is not in the document.'
+
+tmp_in="$(mktemp)"
+trap 'rm -f "$tmp_in"' EXIT
+cat > "$tmp_in"
+
+echo "$(now) $BASENAME: asking claude ($model) to extract propositions..." >&2
+# --safe-mode: 呼び出し元ディレクトリの CLAUDE.md などを読み込ませない(translate.sh と同じ理由)
+if ! claude -p --safe-mode --allowedTools "" --model "$model" --system-prompt "$system_prompt" --output-format text < "$tmp_in" \
+    | PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/llint_text_parse.py"; then
+  echo "$(now) $BASENAME: failed." >&2
+  exit 1
+fi

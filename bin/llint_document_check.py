@@ -1,0 +1,134 @@
+# 文書の命題グラフ(stdin)を世界モデル(.wm)と照合し、飛躍・矛盾・未充足の前提を報告する。
+# llint_document_check.sh から呼ばれる。LLM は使わない(決定的な従来アルゴリズム)。
+# 「演繹は厳密に、一致はアバウトに」:
+#   一致判定 = 文字バイグラムの Jaccard 係数がしきい値以上の、最も近い .wm の命題(アバウト)
+#   照合規則 = 下の 4 つの規則をそのまま適用する(厳密)。一致度は指摘の確信度(score)に掛け合わせる
+# 規則:
+#   unsupported_inference: 文書の implies/causes A→B に対し、.wm 上に対応する implies/causes の経路が無い(飛躍)
+#   unverifiable_inference: 同上で、A か B が .wm のどの命題にも一致しない(検査できない)
+#   contradiction: .wm の contradicts で結ばれた 2 命題に、文書の命題がそれぞれ一致する(矛盾)
+#   missing_premise: 文書の命題が一致した .wm の命題に requires があり、その先に一致する文書の命題が無い
+import json
+import re
+import sys
+
+from llint_records import RecordError, load_file, parse_lines
+
+STRENGTH = ("implies", "causes")
+
+
+def bigrams(text):
+    s = re.sub(r"[\s\W_]+", "", text.lower())
+    return {s[i:i + 2] for i in range(len(s) - 1)} or {s}
+
+
+def sim(a, b):
+    x, y = bigrams(a), bigrams(b)
+    return len(x & y) / len(x | y) if x | y else 0.0
+
+
+def best_match(text, wm_props, threshold):
+    best, score = None, 0.0
+    for w in wm_props.values():
+        s = sim(text, w["text"])
+        if s > score:
+            best, score = w, s
+    return (best, score) if best is not None and score >= threshold else (None, score)
+
+
+def has_path(src, dst, rels):
+    nxt = {}
+    for r in rels:
+        if r["type"] in STRENGTH:
+            nxt.setdefault(r["from"], []).append(r["to"])
+    seen, stack = set(), [src]
+    while stack:
+        v = stack.pop()
+        if v == dst:
+            return True
+        if v in seen:
+            continue
+        seen.add(v)
+        stack.extend(nxt.get(v, []))
+    return False
+
+
+def check(doc_props, doc_rels, wm_props, wm_rels, threshold):
+    match = {}
+    for d in doc_props.values():
+        w, s = best_match(d["text"], wm_props, threshold)
+        match[d["id"]] = (w, s)
+    issues = []
+
+    def issue(kind, doc_ref, wm_ref, score, msg):
+        issues.append({"issue": kind, "doc": doc_ref, "wm": wm_ref, "score": round(score, 3), "message": msg})
+
+    for r in doc_rels:
+        if r["type"] not in STRENGTH:
+            continue
+        (wa, sa), (wb, sb) = match[r["from"]], match[r["to"]]
+        a, b = doc_props[r["from"]], doc_props[r["to"]]
+        base = a["conf"] * b["conf"]
+        if wa is None or wb is None:
+            missing = [x["id"] for x, w in ((a, wa), (b, wb)) if w is None]
+            issue("unverifiable_inference", f"{a['id']}->{b['id']}", "", base,
+                  f"「{a['text']}」→「{b['text']}」: 世界モデルに一致する命題が無い ({', '.join(missing)})")
+        elif not has_path(wa["id"], wb["id"], wm_rels):
+            issue("unsupported_inference", f"{a['id']}->{b['id']}", f"{wa['id']}->{wb['id']}", base * sa * sb,
+                  f"「{a['text']}」→「{b['text']}」: 世界モデルに {wa['id']} から {wb['id']} への経路が無い（飛躍）")
+
+    by_wm = {}
+    for did, (w, s) in match.items():
+        if w is not None:
+            by_wm.setdefault(w["id"], []).append((did, s))
+    for r in wm_rels:
+        if r["type"] == "contradicts" and r["from"] in by_wm and r["to"] in by_wm:
+            for d1, s1 in by_wm[r["from"]]:
+                for d2, s2 in by_wm[r["to"]]:
+                    p1, p2 = doc_props[d1], doc_props[d2]
+                    issue("contradiction", f"{d1},{d2}", f"{r['from']},{r['to']}", p1["conf"] * p2["conf"] * s1 * s2,
+                          f"「{p1['text']}」と「{p2['text']}」は世界モデル上で矛盾する")
+        if r["type"] == "requires" and r["from"] in by_wm and r["to"] not in by_wm:
+            need = wm_props[r["to"]]
+            for d, s in by_wm[r["from"]]:
+                p = doc_props[d]
+                issue("missing_premise", d, f"{r['from']}->{r['to']}", p["conf"] * s,
+                      f"「{p['text']}」には前提「{need['text']}」が要るが、文書に無い")
+
+    unmatched = [d for d, (w, _) in match.items() if w is None]
+    return issues, match, unmatched
+
+
+def main():
+    wm_path, threshold, fmt = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+    try:
+        _, wm_props, wm_rels = load_file(wm_path)
+        _, doc_props, doc_rels = parse_lines(sys.stdin, "stdin")
+    except (RecordError, OSError) as ex:
+        print(f"llint_document_check: {ex}", file=sys.stderr)
+        print("Next: fix the reported record, then rerun.", file=sys.stderr)
+        sys.exit(2)
+    if not doc_props:
+        print("llint_document_check: no propositions on stdin", file=sys.stderr)
+        print("Next: pipe the output of llint_text_parse.sh (or llint_proposition_edit.sh) into this command.", file=sys.stderr)
+        sys.exit(2)
+    issues, match, unmatched = check(doc_props, doc_rels, wm_props, wm_rels, threshold)
+    issues.sort(key=lambda i: -i["score"])
+    if fmt == "json":
+        json.dump({"issues": issues,
+                   "matches": {d: {"wm": (w["id"] if w else None), "sim": round(s, 3)} for d, (w, s) in match.items()},
+                   "unmatched": unmatched}, sys.stdout, ensure_ascii=False, indent=2)
+        sys.stdout.write("\n")
+    else:
+        sys.stdout.write("issue\tdoc\twm\tscore\tmessage\n")
+        for i in issues:
+            sys.stdout.write(f"{i['issue']}\t{i['doc']}\t{i['wm']}\t{i['score']}\t{i['message']}\n")
+    print(f"llint_document_check: {len(doc_props)} propositions, {len(match) - len(unmatched)} matched, "
+          f"{len(issues)} issue(s), threshold {threshold}", file=sys.stderr)
+    if issues:
+        print("Next: fix the document, or refine the world model (add conditions, split or merge propositions).", file=sys.stderr)
+        sys.exit(1)
+    print("Next: no issues. Unmatched propositions (if any) are not checked; consider adding them to the world model.", file=sys.stderr)
+
+
+main()

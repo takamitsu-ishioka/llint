@@ -1,0 +1,67 @@
+# LLint のレコード(JSON Lines)の読み込みと検査。各ツールの .py から import する。
+# 1 行 1 レコード。kind は 3 種類:
+#   {"kind": "meta", "name": "...", "proposed_by": "...", "signed_by": "..."|null}   (.wm の先頭に 0〜1 行)
+#   {"kind": "prop", "id": "...", "text": "...", "conf": 0.0〜1.0}                   命題
+#   {"kind": "rel",  "from": "<prop id>", "to": "<prop id>", "type": "<REL_TYPES>"}  命題間の関係
+# 命題は厳密に定義しない(一致判定はアバウトに行う)。関係の向き: from が前提側、to が結論側。
+# requires は「from が成り立つには to が要る」。contradicts は向きを問わない。
+import json
+import sys
+
+REL_TYPES = ("implies", "causes", "requires", "contradicts", "instance_of")
+
+
+class RecordError(Exception):
+    pass
+
+
+def parse_lines(lines, source):
+    meta, props, rels = None, {}, []
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        where = f"{source}:{n}"
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError as ex:
+            raise RecordError(f"{where}: invalid JSON: {ex}")
+        kind = r.get("kind")
+        if kind == "meta":
+            if meta is not None:
+                raise RecordError(f"{where}: second meta record")
+            meta = r
+        elif kind == "prop":
+            pid, text = r.get("id"), r.get("text")
+            if not pid or not text:
+                raise RecordError(f"{where}: prop needs id and text")
+            if pid in props:
+                raise RecordError(f"{where}: duplicate prop id: {pid}")
+            conf = r.get("conf", 1.0)
+            if not isinstance(conf, (int, float)) or not 0.0 <= conf <= 1.0:
+                raise RecordError(f"{where}: conf must be a number in [0, 1]")
+            props[pid] = {"id": pid, "text": text, "conf": float(conf)}
+        elif kind == "rel":
+            if r.get("type") not in REL_TYPES:
+                raise RecordError(f"{where}: unknown rel type: {r.get('type')}")
+            rels.append({"from": r.get("from"), "to": r.get("to"), "type": r["type"], "where": where})
+        else:
+            raise RecordError(f"{where}: unknown kind: {kind}")
+    for rel in rels:
+        for end in ("from", "to"):
+            if rel[end] not in props:
+                raise RecordError(f"{rel['where']}: rel refers to unknown prop: {rel[end]}")
+    return meta, props, rels
+
+
+def load_file(path):
+    with open(path, encoding="utf-8") as f:
+        return parse_lines(f, path)
+
+
+def dump(meta, props, rels, out=sys.stdout):
+    if meta is not None:
+        out.write(json.dumps(meta, ensure_ascii=False) + "\n")
+    for p in props.values():
+        out.write(json.dumps({"kind": "prop", **p}, ensure_ascii=False) + "\n")
+    for r in rels:
+        out.write(json.dumps({"kind": "rel", "from": r["from"], "to": r["to"], "type": r["type"]}, ensure_ascii=False) + "\n")
