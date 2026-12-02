@@ -9,6 +9,9 @@
 #           近さ = 0.6 × 述語どうしの近さ + 0.4 × 項どうしの近さ(各項の最も近い相手との平均を両方向で平均)。
 #           語は内容語だけを使う(格助詞・係助詞・「です」等を除く)。否定は残し、「ません」は「ない」にそろえる。
 #           両方に木が無いときは text で比べる
+#   置き換え(tree のときだけ): .wm に「X は Y だ」の形の命題(主語 1 つ + 「だ/である/です」で終わる述語)があれば、
+#     文書の命題の木の語 X を Y に置き換えた木も一致の候補にする。一致度には置き換えに使った命題の確信度を掛け、
+#     どの命題で置き換えたか(via)を指摘に残す。X は 1 語のみ、置き換えは 1 段のみ(連鎖しない)
 #   照合規則 = 下の 4 つの規則をそのまま適用する(厳密)。一致度は指摘の確信度(score)に掛け合わせる
 # 規則:
 #   unsupported_inference: 文書の implies/causes A→B に対し、.wm 上に対応する implies/causes の経路が無い(飛躍)
@@ -20,7 +23,7 @@ import re
 import sys
 
 from llint_records import RecordError, load_file, parse_lines
-from llint_sexpr import children, parse_one, words
+from llint_sexpr import children, parse_one, to_string, words
 
 STRENGTH = ("implies", "causes")
 
@@ -63,6 +66,56 @@ def tree_sim(a, b):
     return ps if xs is None else 0.6 * ps + 0.4 * xs
 
 
+COPULAS = {"だ", "である", "です"}
+
+
+def isa_props(wm_props):
+    """.wm から「X は Y だ」の形の命題を拾い、(X, Y の語の列, 命題) を返す。"""
+    out = []
+    for w in wm_props.values():
+        if "tree" not in w:
+            continue
+        kids = children(parse_one(w["tree"]))
+        if len(kids) != 2 or isinstance(kids[0], str) or isinstance(kids[1], str):
+            continue
+        subj, pred = kids
+        pw = words(pred)
+        if not pw or pw[-1] not in COPULAS:
+            continue
+        xs = [x for x in words(subj) if x not in FUNCTION_WORDS]
+        ys = [y for y in pw[:-1] if y not in FUNCTION_WORDS]
+        if len(xs) == 1 and ys:
+            out.append((xs[0], ys, w))
+    return out
+
+
+def substitute(t, x, ys):
+    if isinstance(t, str):
+        return None
+    out, changed = [t[0]], False
+    for c in children(t):
+        if isinstance(c, str) and c.lower() == x.lower():
+            out.extend(ys)
+            changed = True
+        else:
+            sub = substitute(c, x, ys)
+            out.append(sub if sub is not None else c)
+            changed = changed or sub is not None
+    return out if changed else None
+
+
+def variants(prop, isas):
+    """命題そのものと、「X は Y だ」で置き換えた命題(1 段)を (命題, 係数, via) で返す。"""
+    yield prop, 1.0, None
+    if "tree" not in prop:
+        return
+    t = parse_one(prop["tree"])
+    for x, ys, w in isas:
+        nt = substitute(t, x, ys)
+        if nt is not None:
+            yield {**prop, "tree": to_string(nt)}, w["conf"], w["id"]
+
+
 def prop_sim(a, b, matcher):
     if matcher == "tree" and "tree" in a and "tree" in b:
         return tree_sim(a["tree"], b["tree"])
@@ -74,13 +127,16 @@ def prop_sim(a, b, matcher):
     return sim(a["text"], b["text"])
 
 
-def best_match(prop, wm_props, threshold, matcher):
-    best, score = None, 0.0
-    for w in wm_props.values():
-        s = prop_sim(prop, w, matcher)
-        if s > score:
-            best, score = w, s
-    return (best, score) if best is not None and score >= threshold else (None, score)
+def best_match(prop, wm_props, threshold, matcher, isas):
+    best, score, via = None, 0.0, None
+    for v, k, v_id in (variants(prop, isas) if matcher == "tree" else [(prop, 1.0, None)]):
+        for w in wm_props.values():
+            if v_id == w["id"]:
+                continue
+            s = prop_sim(v, w, matcher) * k
+            if s > score:
+                best, score, via = w, s, v_id
+    return (best, score, via) if best is not None and score >= threshold else (None, score, None)
 
 
 def has_path(src, dst, rels):
@@ -101,10 +157,17 @@ def has_path(src, dst, rels):
 
 
 def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
-    match = {}
+    match, vias = {}, {}
+    isas = isa_props(wm_props)
     for d in doc_props.values():
-        w, s = best_match(d, wm_props, threshold, matcher)
+        w, s, via = best_match(d, wm_props, threshold, matcher, isas)
         match[d["id"]] = (w, s)
+        if via:
+            vias[d["id"]] = via
+
+    def why(*dids):
+        used = [f"{d} は {vias[d]}「{wm_props[vias[d]]['text']}」で置き換えて一致" for d in dids if d in vias]
+        return f"（{'; '.join(used)}）" if used else ""
     issues = []
 
     def issue(kind, doc_ref, wm_ref, score, msg):
@@ -122,7 +185,7 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
                   f"「{a['text']}」→「{b['text']}」: 世界モデルに一致する命題が無い ({', '.join(missing)})")
         elif not has_path(wa["id"], wb["id"], wm_rels):
             issue("unsupported_inference", f"{a['id']}->{b['id']}", f"{wa['id']}->{wb['id']}", base * sa * sb,
-                  f"「{a['text']}」→「{b['text']}」: 世界モデルに {wa['id']} から {wb['id']} への経路が無い（飛躍）")
+                  f"「{a['text']}」→「{b['text']}」: 世界モデルに {wa['id']} から {wb['id']} への経路が無い（飛躍）{why(a['id'], b['id'])}")
 
     by_wm = {}
     for did, (w, s) in match.items():
@@ -134,16 +197,16 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
                 for d2, s2 in by_wm[r["to"]]:
                     p1, p2 = doc_props[d1], doc_props[d2]
                     issue("contradiction", f"{d1},{d2}", f"{r['from']},{r['to']}", p1["conf"] * p2["conf"] * s1 * s2,
-                          f"「{p1['text']}」と「{p2['text']}」は世界モデル上で矛盾する")
+                          f"「{p1['text']}」と「{p2['text']}」は世界モデル上で矛盾する{why(d1, d2)}")
         if r["type"] == "requires" and r["from"] in by_wm and r["to"] not in by_wm:
             need = wm_props[r["to"]]
             for d, s in by_wm[r["from"]]:
                 p = doc_props[d]
                 issue("missing_premise", d, f"{r['from']}->{r['to']}", p["conf"] * s,
-                      f"「{p['text']}」には前提「{need['text']}」が要るが、文書に無い")
+                      f"「{p['text']}」には前提「{need['text']}」が要るが、文書に無い{why(d)}")
 
     unmatched = [d for d, (w, _) in match.items() if w is None]
-    return issues, match, unmatched
+    return issues, match, unmatched, vias
 
 
 def main():
@@ -159,11 +222,12 @@ def main():
         print("llint_document_check: no propositions on stdin", file=sys.stderr)
         print("Next: pipe the output of llint_text_parse.sh (or llint_proposition_edit.sh) into this command.", file=sys.stderr)
         sys.exit(2)
-    issues, match, unmatched = check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher)
+    issues, match, unmatched, vias = check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher)
     issues.sort(key=lambda i: -i["score"])
     if fmt == "json":
         json.dump({"issues": issues,
-                   "matches": {d: {"wm": (w["id"] if w else None), "sim": round(s, 3)} for d, (w, s) in match.items()},
+                   "matches": {d: {"wm": (w["id"] if w else None), "sim": round(s, 3), "via": vias.get(d)}
+                               for d, (w, s) in match.items()},
                    "unmatched": unmatched}, sys.stdout, ensure_ascii=False, indent=2)
         sys.stdout.write("\n")
     else:

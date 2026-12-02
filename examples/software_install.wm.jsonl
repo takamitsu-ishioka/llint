@@ -15,3 +15,4 @@
 {"kind": "rel", "from": "w7", "to": "w4", "type": "contradicts"}
 {"kind": "rel", "from": "w8", "to": "w4", "type": "implies"}
 {"kind": "rel", "from": "w8", "to": "w9", "type": "requires"}
+{"kind": "prop", "id": "w10", "text": "aptはパッケージマネージャーだ", "conf": 1.0, "w5h1": {"who": "apt", "what": "パッケージマネージャーだ"}, "tree": "(S (NP apt は) (VP パッケージマネージャー だ))"}
