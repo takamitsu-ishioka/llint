@@ -30,13 +30,15 @@ fi
 
 system_prompt='You extract a proposition graph from a document. Output JSON Lines only: one JSON object per line, no code fences, no commentary.
 Record kinds:
-{"kind":"prop","id":"d1","text":"<one atomic proposition, in the language of the document>","conf":<0..1, how surely the document asserts it>}
+{"kind":"prop","id":"d1","text":"<one atomic proposition, in the language of the document>","conf":<0..1, how surely the document asserts it>,"w5h1":{"who":"...","what":"...","when":"...","where":"...","why":"...","how":"..."}}
 {"kind":"rel","from":"<prop id>","to":"<prop id>","type":"implies|causes|requires|contradicts|instance_of"}
 Rules:
 - One proposition = one claim, action, or condition. Keep the wording close to the document.
 - ids are d1, d2, ... in order of appearance.
 - Direction: from is the premise side, to is the conclusion side. "requires": from needs to.
-- Extract only relations the document itself asserts. Do not add knowledge that is not in the document.'
+- Extract only relations the document itself asserts. Do not add knowledge that is not in the document.
+- w5h1: split the proposition into who/what/when/where/why/how. Include only the keys the document states; omit the others.
+  "what" is the core claim or action without its conditions. Put conditions ("if ...", "in the case of ...") in "when", means in "how".'
 
 tmp_in="$(mktemp)"
 trap 'rm -f "$tmp_in"' EXIT

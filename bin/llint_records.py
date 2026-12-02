@@ -1,7 +1,9 @@
 # LLint のレコード(JSON Lines)の読み込みと検査。各ツールの .py から import する。
 # 1 行 1 レコード。kind は 3 種類:
 #   {"kind": "meta", "name": "...", "proposed_by": "...", "signed_by": "..."|null}   (.wm の先頭に 0〜1 行)
-#   {"kind": "prop", "id": "...", "text": "...", "conf": 0.0〜1.0}                   命題
+#   {"kind": "prop", "id": "...", "text": "...", "conf": 0.0〜1.0, "w5h1": {...}}   命題
+#     w5h1(省略可): 5W1H の構造。キーは who/what/when/where/why/how のうち必要なものだけ。値は文字列。
+#     when には時だけでなく条件(「〜の場合」)も入れる。text は人間が読むための文のまま残す
 #   {"kind": "rel",  "from": "<prop id>", "to": "<prop id>", "type": "<REL_TYPES>"}  命題間の関係
 # 命題は厳密に定義しない(一致判定はアバウトに行う)。関係の向き: from が前提側、to が結論側。
 # requires は「from が成り立つには to が要る」。contradicts は向きを問わない。
@@ -9,6 +11,7 @@ import json
 import sys
 
 REL_TYPES = ("implies", "causes", "requires", "contradicts", "instance_of")
+W5H1_KEYS = ("who", "what", "when", "where", "why", "how")
 
 
 class RecordError(Exception):
@@ -40,6 +43,13 @@ def parse_lines(lines, source):
             if not isinstance(conf, (int, float)) or not 0.0 <= conf <= 1.0:
                 raise RecordError(f"{where}: conf must be a number in [0, 1]")
             props[pid] = {"id": pid, "text": text, "conf": float(conf)}
+            frame = r.get("w5h1")
+            if frame is not None:
+                if not isinstance(frame, dict) or any(k not in W5H1_KEYS for k in frame) \
+                        or any(not isinstance(v, str) or not v.strip() for v in frame.values()):
+                    raise RecordError(f"{where}: w5h1 must map {'/'.join(W5H1_KEYS)} to non-empty strings")
+                if frame:
+                    props[pid]["w5h1"] = {k: frame[k] for k in W5H1_KEYS if k in frame}
         elif kind == "rel":
             if r.get("type") not in REL_TYPES:
                 raise RecordError(f"{where}: unknown rel type: {r.get('type')}")

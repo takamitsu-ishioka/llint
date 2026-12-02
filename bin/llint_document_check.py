@@ -1,7 +1,10 @@
 # 文書の命題グラフ(stdin)を世界モデル(.wm)と照合し、飛躍・矛盾・未充足の前提を報告する。
 # llint_document_check.sh から呼ばれる。LLM は使わない(決定的な従来アルゴリズム)。
 # 「演繹は厳密に、一致はアバウトに」:
-#   一致判定 = 文字バイグラムの Jaccard 係数がしきい値以上の、最も近い .wm の命題(アバウト)
+#   一致判定 = しきい値以上で最も近い .wm の命題(アバウト)。近さは 2 通り(引数 matcher で選ぶ):
+#     text: 文の文字バイグラムの Jaccard 係数
+#     w5h1: 両方が持つ 5W1H の欄ごとの Jaccard 係数の平均。片方にしか無い欄は比べない(指定なし=何でもよい)。
+#           両方に 5W1H が無い・共通の欄が無いときは text で比べる
 #   照合規則 = 下の 4 つの規則をそのまま適用する(厳密)。一致度は指摘の確信度(score)に掛け合わせる
 # 規則:
 #   unsupported_inference: 文書の implies/causes A→B に対し、.wm 上に対応する implies/causes の経路が無い(飛躍)
@@ -27,10 +30,19 @@ def sim(a, b):
     return len(x & y) / len(x | y) if x | y else 0.0
 
 
-def best_match(text, wm_props, threshold):
+def prop_sim(a, b, matcher):
+    if matcher == "w5h1":
+        fa, fb = a.get("w5h1", {}), b.get("w5h1", {})
+        shared = [k for k in fa if k in fb]
+        if shared:
+            return sum(sim(fa[k], fb[k]) for k in shared) / len(shared)
+    return sim(a["text"], b["text"])
+
+
+def best_match(prop, wm_props, threshold, matcher):
     best, score = None, 0.0
     for w in wm_props.values():
-        s = sim(text, w["text"])
+        s = prop_sim(prop, w, matcher)
         if s > score:
             best, score = w, s
     return (best, score) if best is not None and score >= threshold else (None, score)
@@ -53,10 +65,10 @@ def has_path(src, dst, rels):
     return False
 
 
-def check(doc_props, doc_rels, wm_props, wm_rels, threshold):
+def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
     match = {}
     for d in doc_props.values():
-        w, s = best_match(d["text"], wm_props, threshold)
+        w, s = best_match(d, wm_props, threshold, matcher)
         match[d["id"]] = (w, s)
     issues = []
 
@@ -100,7 +112,7 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold):
 
 
 def main():
-    wm_path, threshold, fmt = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+    wm_path, threshold, matcher, fmt = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4]
     try:
         _, wm_props, wm_rels = load_file(wm_path)
         _, doc_props, doc_rels = parse_lines(sys.stdin, "stdin")
@@ -112,7 +124,7 @@ def main():
         print("llint_document_check: no propositions on stdin", file=sys.stderr)
         print("Next: pipe the output of llint_text_parse.sh (or llint_proposition_edit.sh) into this command.", file=sys.stderr)
         sys.exit(2)
-    issues, match, unmatched = check(doc_props, doc_rels, wm_props, wm_rels, threshold)
+    issues, match, unmatched = check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher)
     issues.sort(key=lambda i: -i["score"])
     if fmt == "json":
         json.dump({"issues": issues,
@@ -124,7 +136,7 @@ def main():
         for i in issues:
             sys.stdout.write(f"{i['issue']}\t{i['doc']}\t{i['wm']}\t{i['score']}\t{i['message']}\n")
     print(f"llint_document_check: {len(doc_props)} propositions, {len(match) - len(unmatched)} matched, "
-          f"{len(issues)} issue(s), threshold {threshold}", file=sys.stderr)
+          f"{len(issues)} issue(s), threshold {threshold}, matcher {matcher}", file=sys.stderr)
     if issues:
         print("Next: fix the document, or refine the world model (add conditions, split or merge propositions).", file=sys.stderr)
         sys.exit(1)

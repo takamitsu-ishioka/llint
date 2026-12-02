@@ -1,6 +1,6 @@
-{"kind": "prop", "id": "d1", "text": "パッケージマネージャーでFFmpegをインストールする", "conf": 1.0}
-{"kind": "prop", "id": "d2", "text": "依存関係の問題は起きない", "conf": 1.0}
-{"kind": "prop", "id": "d3", "text": "静的リンク版のバイナリをダウンロードする", "conf": 1.0}
-{"kind": "prop", "id": "d4", "text": "ビルド済みのバイナリは起動が速い", "conf": 0.8}
+{"kind": "prop", "id": "d1", "text": "パッケージマネージャーでFFmpegをインストールする", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegをインストールする", "how": "パッケージマネージャーで"}}
+{"kind": "prop", "id": "d2", "text": "依存関係の問題は起きない", "conf": 1.0, "w5h1": {"what": "依存関係の問題は起きない"}}
+{"kind": "prop", "id": "d3", "text": "静的リンク版のバイナリをダウンロードする", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "バイナリをダウンロードする", "how": "静的リンク版を"}}
+{"kind": "prop", "id": "d4", "text": "ビルド済みのバイナリは起動が速い", "conf": 0.8, "w5h1": {"who": "ビルド済みのバイナリ", "what": "起動が速い"}}
 {"kind": "rel", "from": "d1", "to": "d2", "type": "implies"}
 {"kind": "rel", "from": "d3", "to": "d2", "type": "implies"}
