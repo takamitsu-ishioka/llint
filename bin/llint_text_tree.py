@@ -7,6 +7,9 @@
 # LLM の行の文法(タブ区切り、1 行 1 節):
 #   <節id> <親の節id か -> <接続表現 か -> <主張の度合い> <本文>
 #     親が - なら主節。従属節は、親につなぐ接続表現(れば・ので 等)を書く
+#     親を cX->cY と書くと、節は「cX が cY を支える」という矢印そのものを支える(命題グラフの再帰構造)。
+#       例: 「検査は短い。これを先に済ませれば、待ちは場所を問わない」の「検査は短い」は c2->c1 を支える。
+#       文をまたぐので接続表現が無いことが多く、そのときは - と書く。S 式では矢印の SUB の中に SUB を入れ子にする
 #     主張の度合い(0〜1): 推論の中で、その節が成り立つものとして置かれているか(1、ので)、仮定として置かれているか(0、もし〜ならば)。
 #       話者の確信度(と思う・らしい)は含めない(推論の正しさに関わらない)。
 #       判断なので LLM が節ごとに決める(接続表現の表で決め打ちしない)。S 式では (CLAUSE (ASSERT ("0.9")) PHRASE SUB ...)
@@ -101,7 +104,7 @@ def build(para_path, doc_path):
     with open(doc_path, encoding="utf-8") as f:
         doc = IGNORED.sub("", f.read())
     rows = [l for l in sys.stdin.read().splitlines() if l.strip() and not l.startswith("```")]
-    parent, conn, tree, asserted, order, got = {}, {}, {}, {}, [], []
+    parent, conn, tree, asserted, onarrow, order, got = {}, {}, {}, {}, {}, [], []
     for n, line in enumerate(rows, 1):
         cols = line.rstrip().split("\t")
         if len(cols) != 5:
@@ -123,11 +126,17 @@ def build(para_path, doc_path):
         t = body_tree(body, n, doc)
         if not children(t):
             fail(f"line {n}: clause {cid} has no words")
-        parent[cid], tree[cid], asserted[cid] = (None if par == "-" else par), t, deg
-        if (par == "-") != (c == "-"):
-            fail(f"line {n}: a subordinate clause needs a connective, a main clause none (parent {par}, connective {c})")
-        if c != "-":
+        tree[cid], asserted[cid] = t, deg
+        if "->" in par:
+            a, b = (x.strip() for x in par.split("->", 1))
+            onarrow[cid], parent[cid] = (a, b), None
             conn[cid] = c
+        else:
+            parent[cid] = None if par == "-" else par
+            if (par == "-") != (c == "-"):
+                fail(f"line {n}: a subordinate clause needs a connective, a main clause none (parent {par}, connective {c})")
+            if c != "-":
+                conn[cid] = c
         order.append(cid)
         text = IGNORED.sub("", "".join(words(t)) + (c if c != "-" else ""))
         if not is_subsequence(text, want):
@@ -135,26 +144,34 @@ def build(para_path, doc_path):
         got.append(text)
     if not order:
         fail("no clause")
+    for cid, (a, b) in onarrow.items():
+        if a not in parent or parent[a] != b:
+            fail(f"clause {cid}: arrow {a}->{b} does not exist (clause {a} must be subordinate to {b})")
     for cid in order:
-        p, seen = parent[cid], {cid}
+        p, seen = parent[cid] if cid not in onarrow else onarrow[cid][0], {cid}
         if p is not None and p not in parent:
             fail(f"clause {cid}: unknown parent {p}")
         while p is not None:
             if p in seen:
                 fail(f"clause {cid}: parent cycle")
             seen.add(p)
-            p = parent[p]
+            p = parent[p] if p not in onarrow else onarrow[p][0]
     have = IGNORED.sub("", "".join(got))
     if Counter(have) != Counter(want):
         miss = "".join((Counter(want) - Counter(have)).elements())
         extra = "".join((Counter(have) - Counter(want)).elements())
         fail(f"words differ from the paragraph: missing {miss[:30]!r}, extra {extra[:30]!r}")
 
+    def arrow(s):
+        # 矢印 s → 親 を支える節は、矢印の SUB の中に入れ子にする
+        inner = [arrow(t) for t in order if onarrow.get(t, (None,))[0] == s]
+        return node("SUB", [leaf(conn[s]), clause(s)] + inner)
+
     def clause(cid):
-        subs = [node("SUB", [leaf(conn[s]), clause(s)]) for s in order if parent[s] == cid]
+        subs = [arrow(s) for s in order if parent[s] == cid]
         return node("CLAUSE", [node("ASSERT", [leaf(asserted[cid])]), tree[cid]] + subs)
 
-    sys.stdout.write(to_string(node("DOC", [clause(c) for c in order if parent[c] is None])) + "\n")
+    sys.stdout.write(to_string(node("DOC", [clause(c) for c in order if parent[c] is None and c not in onarrow])) + "\n")
 
 
 def join():

@@ -35,6 +35,7 @@ One line per clause, five tab-separated columns:
 ID<TAB>PARENT<TAB>CONNECTIVE<TAB>ASSERT<TAB>BODY
 - ID: c1, c2, ... PARENT: the ID of the clause this one is subordinate to, or - for a main clause
 - CONNECTIVE: the word that links a subordinate clause to its parent, as written (e.g. れば, ば, ので, ため, には, 場合, と, によって); - for a main clause
+- A clause may support a link rather than a clause: write PARENT as cX->cY when the clause backs the claim "cX leads to cY" itself. Example: in 「検査は短い。これを先に済ませれば、待ちは場所を問わない」, 「検査は短い」 backs the link (これを先に済ませれ -> 待ちは場所を問わない), so its PARENT is c2->c1. Its CONNECTIVE may be - when no word links it. Only a cX->cY line may have - as CONNECTIVE; a line whose PARENT is a clause ID always has a connective
 - ASSERT: the role of this clause in the reasoning, a number from 0 to 1. 1 = put forward as holding (a reason given with ので, a main clause stated as fact); 0 = put forward only as a supposition (もし〜ならば). Steps the author expects or recommends fall in between. Judge each clause from the text, not from the connective alone. Ignore hedges of the speaker (と思う, らしい, かもしれない): 「X らしいので Y」 still puts X forward as holding
 - BODY: the words of the clause separated by spaces. Group words that belong together with ( ). Nest groups to show what modifies what: 「情報と自由の欠如」 meaning the lack of both is ((情報 と 自由) の 欠如)
 - A demonstrative or pronoun (これ, それ, この非対称性, ...) is written {WORDS = REFERENT}: WORDS as written, REFERENT the words it refers to, copied from the text (the preceding text included). Example: {これ = 検査} を 先に 片付けて しまえ

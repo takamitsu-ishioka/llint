@@ -40,7 +40,8 @@ def main():
     items = list(props.values())
     try:
         for n, p in enumerate(items, 1):
-            outgoing = [f"  {r['type']} → {r['to']}: {props[r['to']]['text']}" for r in rels if r["from"] == p["id"]]
+            outgoing = [f"  {r['type']} → {r['to']}: {props[r['to']]['text'] if r['to'] in props else '（矢印）'}"
+                        for r in rels if r["from"] == p["id"]]
             tty_out.write(f"\n[{n}/{len(items)}] {p['id']} (conf {p['conf']}): {p['text']}\n")
             for o in outgoing:
                 tty_out.write(o + "\n")
@@ -64,7 +65,15 @@ def main():
         print("Next: rerun when ready.", file=sys.stderr)
         sys.exit(1)
 
-    kept_rels = [r for r in rels if r["from"] in kept and r["to"] in kept]
+    # 関係を指す関係もあるので、両端が残るものを増えなくなるまで集める
+    kept_ids, kept_rels = set(kept), []
+    while True:
+        more = [r for r in rels if r not in kept_rels and r["from"] in kept_ids and r["to"] in kept_ids]
+        if not more:
+            break
+        kept_rels.extend(more)
+        kept_ids.update(r["id"] for r in more if r.get("id"))
+    kept_rels = [r for r in rels if r in kept_rels]
     dump(None, kept, kept_rels)
     print(f"llint_proposition_edit: kept {len(kept)}/{len(props)} proposition(s), "
           f"{len(kept_rels)}/{len(rels)} relation(s)", file=sys.stderr)

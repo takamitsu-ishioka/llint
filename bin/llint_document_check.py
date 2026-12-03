@@ -25,6 +25,7 @@
 #   unstated_assumption: 因果の鎖の根(文書の中で他の命題に支えられていないもの) X → Y が、ヒトの署名した .wm につながらない
 #     X の conf(主張の度合い。推論の中で成り立つものとして置かれているか。話者の確信度ではない) を c とする。c = 1 は事実として述べた理由(ので)、c = 0 は純粋な仮定(もし〜ならば)
 #     score = c × gap(X) + (1 − c) × gap(「X ならば Y」)。条件を主張していない分だけ、つながりの方を問う
+#     再帰: 矢印 X → Y が文書の別の命題 Z に支えられていれば(Z → 矢印)、矢印の側は Z を根として同じ規則で検査する
 #     gap: 署名済みの .wm に一致すれば 0、署名の無い .wm(AI が提案した常識など)にだけ一致すれば 1 − 確信度 × 一致度、
 #       どこにも一致しなければ 1。Y が署名済みの命題に一致すれば、条件が何であれ Y は成り立つので「X ならば Y」の gap は 0
 # 推論の指摘(飛躍・検査できない)の確信度は、つながりの主張の確かさ(1.0)× 一致度。A・B の conf は掛けない
@@ -219,8 +220,8 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
         issues.append({"issue": kind, "doc": doc_ref, "wm": wm_ref, "score": round(score, 3), "message": msg})
 
     for r in doc_rels:
-        if r["type"] not in STRENGTH:
-            continue
+        if r["type"] not in STRENGTH or r["from"] not in doc_props or r["to"] not in doc_props:
+            continue  # 矢印を支える関係(再帰)は unstated_assumption で扱う
         (wa, sa), (wb, sb) = match[r["from"]], match[r["to"]]
         a, b = doc_props[r["from"]], doc_props[r["to"]]
         base = 1.0
@@ -262,22 +263,35 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
             return 1 - w["conf"] * s, f"署名の無い {w['id']}「{w['text']}」（一致度 {s:.2f}）にだけつながる"
         return 1.0, "どの .wm にもつながらない"
 
+    rel_by_id = {r["id"]: r for r in doc_rels if r.get("id")}
+
+    def show(i):
+        # 命題は文、矢印は「X ならば Y」(入れ子は 〔 〕で囲む)。read = 人が読む文、sent = 一致判定用(指示語を解決)
+        if i in doc_props:
+            return doc_props[i]["text"], sentence_of(doc_props[i])
+        a, b = show(rel_by_id[i]["from"]), show(rel_by_id[i]["to"])
+        return f"〔{a[0]}ならば{b[0]}〕", f"{a[1]}ならば{b[1]}"
+
     for r in doc_rels:
-        if r["type"] not in STRENGTH or r["from"] in supported:
+        if r["type"] not in STRENGTH or r["from"] not in doc_props or r["from"] in supported:
             continue
-        x, y = doc_props[r["from"]], doc_props[r["to"]]
+        x, t = doc_props[r["from"]], r["to"]
         c = x["conf"]
         gx, why_x = gap(x)
-        if best_match(y, signed, threshold, matcher, isas)[0] is not None:
-            gc, why_c = 0.0, "Y が署名済みの前提につながる"
+        if t in doc_props and best_match(doc_props[t], signed, threshold, matcher, isas)[0] is not None:
+            gc, why_c = 0.0, "結論が署名済みの前提につながる"
+        elif r.get("id") in supported:
+            # この矢印は文書の別の命題に支えられている(再帰)。支える命題を根として同じ規則で検査する
+            backers = [b["from"] for b in doc_rels if b["to"] == r["id"] and b["type"] in STRENGTH]
+            gc, why_c = 0.0, f"矢印は文書の {', '.join(backers)} に支えられる（そちらを根として検査）"
         else:
-            gc, why_c = gap({"id": f"{x['id']}->{y['id']}", "conf": 1.0,
-                             "text": f"{sentence_of(x)}ならば{sentence_of(y)}"})
+            gc, why_c = gap({"id": f"{x['id']}->{t}", "conf": 1.0, "text": f"{sentence_of(x)}ならば{show(t)[1]}"})
         score = c * gx + (1 - c) * gc
         if score > 0:
-            issue("unstated_assumption", f"{x['id']}->{y['id']}", "", score,
+            issue("unstated_assumption", f"{x['id']}->{t}", "", score,
                   f"根「{x['text']}」（主張の度合い {c:.2f}）: {why_x}。"
-                  f"「{x['text']}」ならば「{y['text']}」（仮定の度合い {1 - c:.2f}）: {why_c}")
+                  f"「{x['text']}」ならば{show(t)[0] if t in rel_by_id else '「' + show(t)[0] + '」'}"
+                  f"（仮定の度合い {1 - c:.2f}）: {why_c}")
 
     unmatched = [d for d, (w, _) in match.items() if w is None]
     return issues, match, unmatched, vias
