@@ -5,7 +5,7 @@
 #     text: 文の文字バイグラムの Jaccard 係数
 #     w5h1: 両方が持つ 5W1H の欄ごとの Jaccard 係数の平均。片方にしか無い欄は比べない(指定なし=何でもよい)。
 #           両方に 5W1H が無い・共通の欄が無いときは text で比べる
-#     tree: 句構造の木(S 式)で比べる。節の木の右端の子を述語、残りの子を項とみなす(日本語は主要部後置)。
+#     tree: 句の木(S 式)で比べる。節の木の右端の子を述語、残りの子を項とみなす(日本語は主要部後置)。
 #           近さ = 0.6 × 述語どうしの近さ + 0.4 × 項どうしの近さ(各項の最も近い相手との平均を両方向で平均)。
 #           語は内容語だけを使う(格助詞・係助詞・「です」等を除く)。否定は残し、「ません」は「ない」にそろえる。
 #           両方に木が無いときは text で比べる
@@ -26,7 +26,7 @@ import re
 import sys
 
 from llint_records import RecordError, load_file, parse_lines
-from llint_sexpr import children, parse_one, surface, to_string, words
+from llint_sexpr import children, is_terminal, leaf, parse_one, surface, to_string, words
 
 STRENGTH = ("implies", "causes")
 
@@ -79,7 +79,7 @@ def isa_props(wm_props):
         if "tree" not in w:
             continue
         kids = children(parse_one(w["tree"]))
-        if len(kids) != 2 or isinstance(kids[0], str) or isinstance(kids[1], str):
+        if len(kids) != 2:
             continue
         subj, pred = kids
         pw = words(pred)
@@ -93,12 +93,12 @@ def isa_props(wm_props):
 
 
 def substitute(t, x, ys):
-    if isinstance(t, str):
+    if is_terminal(t):
         return None
     out, changed = [t[0]], False
     for c in children(t):
-        if isinstance(c, str) and c.lower() == x.lower():
-            out.extend(ys)
+        if is_terminal(c) and c[0].lower() == x.lower():
+            out.extend(leaf(y) for y in ys)
             changed = True
         else:
             sub = substitute(c, x, ys)
@@ -126,7 +126,7 @@ EMBEDDER = None
 def polarity(t):
     """述語(節の木の右端の子)に含まれる否定の数の偶奇。True = 否定。"""
     pred, _ = split_clause(parse_one(t))
-    pw = [pred] if isinstance(pred, str) else words(pred)
+    pw = words(pred)
     return sum(1 for w in pw if w.endswith(NEGATIONS)) % 2 == 1
 
 

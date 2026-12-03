@@ -1,25 +1,26 @@
 # llint_text_tree.sh の下請け。モードは第 1 引数で選ぶ(どれも stdin → stdout)。
 #   split:              文書を段落に分け、1 行 1 段落の JSON 文字列で出す。見出し(#)・区切り線(---)は主張ではないので捨て、
 #                       強調の ** は外す
-#   build <段落ファイル>: LLM が返した表(下記)を検査し、正しければ (doc ...) の S 式 1 行にする。誤りは stderr に出して終了コード 1
-#   join:               1 行 1 個の (doc ...) を、文書順に 1 つの (doc ...) にまとめる
-# 役割の分け方: 判断(語の切り方・どの句か・どの節がどの節に係るか)は LLM、手順(括弧を組む・検査する)は Python。
-# LLM に S 式を書かせると、長い文書で括弧の数を誤る。表なら括弧が無いので、数え間違いが起きない。
-# 表の文法(タブ区切り、1 行 1 件、本文の順に並べる):
-#   clause <節id> <親の節id か ->          節を宣言する。親が - なら主節
-#   phrase <節id> <ラベル> <語 語 ...>     句。ラベルは NP PP VP ADJP ADVP
-#   conn   <節id> <接続表現>               従属節を親につなぐ語(れば・ので 等)。従属節にちょうど 1 つ
-#   skip   <語 語 ...>                     どの命題にも入れない語(談話標識・分裂文の「〜なのは」等)。捨てたことが表に残る
-# 検査(決定的): 句の語と接続表現を表の順につなぐと、段落から記号と空白を除いた文字列と一致すること。
-#   つまり LLM は本文を切って分類するだけで、語を足す・落とす・活用を変えることはできない
+#   build <段落ファイル>: LLM が返した行(下記)を検査・補修し、(DOC ...) の S 式 1 行にする。直せない誤りは stderr に出して終了コード 1
+#   join:               1 行 1 個の (DOC ...) を、文書順に 1 つの (DOC ...) にまとめ、pretty print する
+# 役割の分け方: 判断(語の切り方・語のまとめ方・どの節がどの節に係るか)は LLM、手順(検査・補修・S 式の組み立て)は Python。
+# LLM の行の文法(タブ区切り、1 行 1 節):
+#   <節id> <親の節id か -> <接続表現 か -> <本文>
+#     親が - なら主節。従属節は、親につなぐ接続表現(れば・ので 等)を書く
+#     本文は語を空白で区切り、まとまりを ( ) で囲む。例: ((情報 と 自由) の 欠如) に 由来 する
+#   skip - - <語 語 ...>   どの命題にも入れない語(談話標識・分裂文の「〜なのは」等)。捨てたことが stderr に残る
+# 括弧の数え間違いはスクリプトの仕事: 行ごとに、対応の無い ) は捨て、閉じ忘れは行末で閉じる(補修したことを stderr に出す)
+# 検査(決定的): (1) 全行の語と接続表現の文字の集まりが、段落から記号と空白を除いた文字の集まりに等しい
+#   (2) 各行の本文＋接続表現は、段落の中に順序どおりに現れる。つまり LLM は本文を切ってまとめるだけで、
+#   語を足す・落とす・活用を変えることはできない
 import json
 import re
 import sys
 
-from llint_sexpr import children, parse_all, to_string
+from collections import Counter
 
-LABELS = {"NP", "PP", "VP", "ADJP", "ADVP"}
-# 照合で無視する文字(句読点・括弧・引用符・記号・空白)
+from llint_sexpr import children, leaf, node, parse_all, pretty, to_string
+
 IGNORED = re.compile(r"[\s、。，．,.「」『』（）()！？!?・：:；;`\"'*\-—…]")
 
 
@@ -37,67 +38,91 @@ def fail(msg):
     sys.exit(1)
 
 
+def body_tree(body, n):
+    """本文(語と括弧)を PHRASE の木にする。括弧の対応はここで補修する。"""
+    toks = re.findall(r"[()]|[^\s()]+", body)
+    stack, dropped = [[]], 0
+    for t in toks:
+        if t == "(":
+            stack.append([])
+        elif t == ")":
+            if len(stack) == 1:
+                dropped += 1
+                continue
+            kids = stack.pop()
+            if kids:
+                stack[-1].append(node("PHRASE", kids))
+        else:
+            stack[-1].append(leaf(t))
+    closed = len(stack) - 1
+    while len(stack) > 1:
+        kids = stack.pop()
+        if kids:
+            stack[-1].append(node("PHRASE", kids))
+    if dropped or closed:
+        print(f"llint_text_tree: line {n}: repaired brackets (dropped {dropped} ')', closed {closed} '(')", file=sys.stderr)
+    top = stack[0]
+    # 本文全体が 1 つの括弧で囲まれていれば、それを節の木とする
+    return top[0] if len(top) == 1 and top[0][0] == "PHRASE" else node("PHRASE", top)
+
+
+def is_subsequence(part, whole):
+    it = iter(whole)
+    return all(ch in it for ch in part)
+
+
 def build(para_path):
     with open(para_path, encoding="utf-8") as f:
-        para = f.read()
+        want = IGNORED.sub("", f.read())
     rows = [l for l in sys.stdin.read().splitlines() if l.strip() and not l.startswith("```")]
-    parent, conn, phrases, order, stream = {}, {}, {}, [], []
+    parent, conn, tree, order, got = {}, {}, {}, [], []
     for n, line in enumerate(rows, 1):
-        cols = line.split("\t")
-        kind = cols[0].strip()
-        if kind == "clause" and len(cols) == 3:
-            cid, par = cols[1].strip(), cols[2].strip()
-            if cid in parent:
-                fail(f"line {n}: clause {cid} declared twice")
-            parent[cid], phrases[cid] = (None if par == "-" else par), []
-            order.append(cid)
-        elif kind == "phrase" and len(cols) == 4:
-            cid, lab, ws = cols[1].strip(), cols[2].strip(), cols[3].split()
-            if cid not in parent:
-                fail(f"line {n}: phrase of undeclared clause {cid}")
-            if lab not in LABELS or not ws:
-                fail(f"line {n}: bad label or empty phrase: {line!r}")
-            phrases[cid].append([lab] + ws)
-            stream.extend(ws)
-        elif kind == "conn" and len(cols) == 3:
-            cid, c = cols[1].strip(), cols[2].strip()
-            if cid not in parent or cid in conn or not c:
-                fail(f"line {n}: conn of undeclared clause, second conn, or empty: {line!r}")
+        cols = line.rstrip().split("\t")
+        if len(cols) != 4:
+            fail(f"line {n}: expected 4 tab-separated columns (id, parent, connective, body): {line!r}")
+        cid, par, c, body = (x.strip() for x in cols)
+        if cid == "skip":
+            ws = re.findall(r"[^\s()]+", body)
+            got.append("".join(ws))
+            print(f"llint_text_tree: skipped: {' '.join(ws)}", file=sys.stderr)
+            continue
+        if cid in parent or cid == "-":
+            fail(f"line {n}: bad or duplicate clause id {cid}")
+        t = body_tree(body, n)
+        if not children(t):
+            fail(f"line {n}: clause {cid} has no words")
+        parent[cid], tree[cid] = (None if par == "-" else par), t
+        if (par == "-") != (c == "-"):
+            fail(f"line {n}: a subordinate clause needs a connective, a main clause none (parent {par}, connective {c})")
+        if c != "-":
             conn[cid] = c
-            stream.append(c)
-        elif kind == "skip" and len(cols) == 2:
-            ws = cols[1].split()
-            stream.extend(ws)
-            if ws:
-                print(f"llint_text_tree: skipped: {' '.join(ws)}", file=sys.stderr)
-        else:
-            fail(f"line {n}: expected clause/phrase/conn/skip with the right number of tab-separated columns: {line!r}")
+        order.append(cid)
+        text = IGNORED.sub("", "".join(re.findall(r"[^\s()]+", body)) + (c if c != "-" else ""))
+        if not is_subsequence(text, want):
+            fail(f"line {n}: words not found in this order in the paragraph: {text[:30]!r}")
+        got.append(text)
     if not order:
         fail("no clause")
     for cid in order:
-        p = parent[cid]
+        p, seen = parent[cid], {cid}
         if p is not None and p not in parent:
             fail(f"clause {cid}: unknown parent {p}")
-        if (p is None) != (cid not in conn):
-            fail(f"clause {cid}: a subordinate clause needs exactly one conn, a main clause none")
-        if not phrases[cid]:
-            fail(f"clause {cid}: no phrase")
-        seen = {cid}
         while p is not None:
             if p in seen:
                 fail(f"clause {cid}: parent cycle")
             seen.add(p)
             p = parent[p]
-    want, got = IGNORED.sub("", para), IGNORED.sub("", "".join(stream))
-    if want != got:
-        i = next((k for k in range(min(len(want), len(got))) if want[k] != got[k]), min(len(want), len(got)))
-        fail(f"words differ from the paragraph at char {i}: paragraph {want[i:i + 15]!r}, table {got[i:i + 15]!r}")
+    have = IGNORED.sub("", "".join(got))
+    if Counter(have) != Counter(want):
+        miss = "".join((Counter(want) - Counter(have)).elements())
+        extra = "".join((Counter(have) - Counter(want)).elements())
+        fail(f"words differ from the paragraph: missing {miss[:30]!r}, extra {extra[:30]!r}")
 
     def clause(cid):
-        subs = [["sub", conn[s], clause(s)] for s in order if parent[s] == cid]
-        return ["clause", ["S"] + phrases[cid]] + subs
+        subs = [node("SUB", [leaf(conn[s]), clause(s)]) for s in order if parent[s] == cid]
+        return node("CLAUSE", [tree[cid]] + subs)
 
-    sys.stdout.write(to_string(["doc"] + [clause(c) for c in order if parent[c] is None]) + "\n")
+    sys.stdout.write(to_string(node("DOC", [clause(c) for c in order if parent[c] is None])) + "\n")
 
 
 def join():
@@ -105,7 +130,7 @@ def join():
     for line in sys.stdin:
         if line.strip():
             clauses.extend(children(parse_all(line)[0]))
-    sys.stdout.write(to_string(["doc"] + clauses) + "\n")
+    sys.stdout.write(pretty(node("DOC", clauses)) + "\n")
 
 
 if sys.argv[1] == "build":

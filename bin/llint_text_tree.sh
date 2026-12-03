@@ -1,7 +1,8 @@
 #!/bin/bash
-# 自然言語の文書(stdin)を、節構造と句構造の S 式にして stdout に出す。出力は llint_tree_split.sh の入力になる。
-# 判断(語の切り方・句・節の係り先)は LLM(claude -p)が表で答え、手順(検査・括弧の組み立て)は Python が決定的に行う。
-# LLM に括弧を書かせないので、長い文書でも括弧の数を誤らない。表が本文と食い違えば、誤りを添えて 3 回まで試す。
+# 自然言語の文書(stdin)を、節構造と語のまとまり(入れ子)の S 式にして stdout に出す。出力は llint_tree_split.sh の入力になる。
+# 判断(語の切り方・語のまとめ方・節の係り先)は LLM(claude -p)が 1 行 1 節で答え、
+# 手順(検査・括弧の補修・S 式の組み立て・pretty print)は Python が決定的に行う。
+# 括弧の数え間違いは行ごとにスクリプトが直す。本文と食い違うなど直せない誤りは、誤りを添えて 3 回まで試す。
 # 段落ごとに LLM に渡す。見出し・区切り線は捨てる。命題への分割と関係の型の決定は llint_tree_split.sh が行う。
 set -euo pipefail
 
@@ -29,27 +30,22 @@ if [ -t 0 ]; then
   exit 1
 fi
 
-system_prompt='You read the clause and phrase structure of a Japanese document and write it as a table. Output the table only: no code fences, no commentary.
-Each line has tab-separated columns, one of:
-clause<TAB>ID<TAB>PARENT   declare a clause. PARENT is the ID of the clause it is subordinate to, or - for a main clause
-phrase<TAB>ID<TAB>LABEL<TAB>WORDS   a phrase of clause ID. LABEL is NP, PP, VP, ADJP or ADVP. WORDS are separated by spaces
-conn<TAB>ID<TAB>CONNECTIVE   the word that links subordinate clause ID to its parent (e.g. れば, ので, ため, には, 場合, と, によって)
-skip<TAB>WORDS   words that belong to no claim (discourse markers, the 「〜なのは」 of a cleft sentence). Every word of the text must appear in a phrase, conn or skip line
+system_prompt='You read the clause structure and the grouping of words in a Japanese document. Output lines only: no code fences, no commentary.
+One line per clause, four tab-separated columns:
+ID<TAB>PARENT<TAB>CONNECTIVE<TAB>BODY
+- ID: c1, c2, ... PARENT: the ID of the clause this one is subordinate to, or - for a main clause
+- CONNECTIVE: the word that links a subordinate clause to its parent, as written (e.g. れば, ば, ので, ため, には, 場合, と, によって); - for a main clause
+- BODY: the words of the clause separated by spaces. Group words that belong together with ( ). Nest groups to show what modifies what: 「情報と自由の欠如」 meaning the lack of both is ((情報 と 自由) の 欠如)
+- A line "skip<TAB>-<TAB>-<TAB>WORDS" holds words that belong to no claim (discourse markers, the 「〜なのは」 of a cleft sentence)
 Rules:
-- Write the phrase and conn lines in the order of the text. Declare each clause before its first phrase.
-- Cut the text; do not rewrite it. The words and connectives, joined in order, must equal the text without punctuation and spaces: keep the inflected form as written (入れれば -> 入れ + conn れば).
-- One clause per claim. A condition, means or reason that supports a claim is a subordinate clause of it, never folded into the main clause. The main clause is what follows from it. Example: 「A を活かすと B できます」 -> main B, subordinate A with conn と.
-- Japanese is head-final: the predicate phrase (VP or ADJP) is the last phrase of its clause.
-- A quoted proposition (「...」という命題) is one NP; do not split it into clauses.
-Example for 「ffmpeg を apt で入れれば、問題は起きません。」:
-clause	c1	-
-clause	c2	c1
-phrase	c2	NP	ffmpeg を
-phrase	c2	PP	apt で
-phrase	c2	VP	入れ
-conn	c2	れば
-phrase	c1	NP	問題 は
-phrase	c1	VP	起き ません'
+- Cut the text; do not rewrite it. Every word of the text appears exactly once in a BODY, CONNECTIVE or skip line, in the inflected form as written (入れれば -> 入れ + connective れば). Punctuation may be left out.
+- One clause per claim. A condition, means or reason that supports a claim is a subordinate clause of it, never folded into the main clause. The main clause is what follows from it. Example: 「A を活かすと B できます」 -> main B, subordinate A with connective と.
+- Japanese is head-final: the predicate comes last in BODY.
+- A quoted proposition (「...」という命題) stays inside one clause; do not split it into clauses.
+- A clause that modifies a noun (連体修飾) has no connective: keep it inside the BODY of its parent as a group. Every subordinate clause line has a connective.
+Example for 「ffmpeg を apt で入れれば、依存関係の問題は起きません。」:
+c1	-	-	((依存関係 の 問題) は) (起き ません)
+c2	c1	れば	(ffmpeg を) (apt で) 入れ'
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -59,7 +55,7 @@ if [ "$total" -eq 0 ]; then
   echo "$(now) $BASENAME: the document has no paragraphs. Next: check the input." >&2
   exit 1
 fi
-# 段落ごとに LLM に渡す(表が長いと誤りの箇所が増え、やり直しの単位も大きくなる)
+# 段落ごとに LLM に渡す(出力が長いと誤りの箇所が増え、やり直しの単位も大きくなる)
 n=0
 while IFS= read -r para_json; do
   n=$((n + 1))
@@ -68,13 +64,13 @@ while IFS= read -r para_json; do
   printf '%s\n' "$para" > "$tmp_dir/para.txt"
   prompt="$para"
   for try in 1 2 3; do
-    echo "$(now) $n/$total try $try: asking claude ($model) to read clause and phrase structure..." >&2
+    echo "$(now) $n/$total try $try: asking claude ($model) to read clause structure and word grouping..." >&2
     # --safe-mode: 呼び出し元ディレクトリの CLAUDE.md などを読み込ませない(translate.sh と同じ理由)
     if ! out="$(printf '%s\n' "$prompt" | claude -p --safe-mode --allowedTools "" --model "$model" --system-prompt "$system_prompt" --output-format text)"; then
       echo "$(now) $BASENAME: claude failed. Next: check claude CLI auth/network and retry." >&2
       exit 1
     fi
-    # 表の検査と S 式の組み立ては Python(決定的)。誤りは次の試行で LLM に見せる
+    # 検査・括弧の補修・S 式の組み立ては Python(決定的)。直せない誤りは次の試行で LLM に見せる
     if printf '%s\n' "$out" | PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/llint_text_tree.py" build "$tmp_dir/para.txt" >> "$tmp_dir/docs.sexpr" 2> "$tmp_dir/err.txt"; then
       cat "$tmp_dir/err.txt" >&2
       ok=1
@@ -83,8 +79,8 @@ while IFS= read -r para_json; do
     cat "$tmp_dir/err.txt" >&2
     prompt="$para
 
-Your previous table was rejected: $(cat "$tmp_dir/err.txt")
-Previous table:
+Your previous answer was rejected: $(cat "$tmp_dir/err.txt")
+Previous answer:
 $out"
   done
   if [ -z "$ok" ]; then

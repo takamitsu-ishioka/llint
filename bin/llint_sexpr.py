@@ -1,6 +1,12 @@
-# S 式の読み書きと、句構造の木の操作。各ツールの .py から import する。
-# 木: (ラベル 子 ...)。子は木か語(文字列)。語は空白を含まなければ裸で、含むなら "..." で書く。
-# 日本語は主要部後置なので、木の主要部は最後の子とみなす(主要部の語 = 右端をたどった語)。
+# S 式の読み書きと、木の操作。各ツールの .py から import する。
+# 形式(ヒトが決めた):
+#   - ノードは木。終端ノードも木(子が無いだけ)
+#   - CAR がシンボルなら非終端ノード: (PHRASE 子 ...)。シンボルは意味の分かる名前(PHRASE・CLAUSE・SUB・DOC)
+#   - CAR が文字列なら終端ノード: ("データ")
+#   例: 「データの量と質」 = (PHRASE ("データ") ("の") (PHRASE ("量") ("と") ("質")))
+# 品詞のラベルは持たない。構造(どの語をまとめるか)は入れ子で表す。
+# 日本語は主要部後置なので、句の主要部は最後の子とみなす。
+# pretty() は 1 子 1 行・閉じ括弧も 1 行で書く(構造を目で追えるように)。
 import re
 
 
@@ -8,11 +14,15 @@ class SexprError(Exception):
     pass
 
 
+class Sym(str):
+    """シンボル(裸で書く)。文字列(終端の語)は "..." で書く。"""
+
+
 TOKEN = re.compile(r'\s*(?:(\()|(\))|"((?:[^"\\]|\\.)*)"|([^\s()"]+))')
 
 
 def parse_all(src):
-    """S 式の並びを読み、木(list)または語(str)のリストを返す。"""
+    """S 式の並びを読み、木(list)のリストを返す。"""
     pos, stack, out = 0, [], []
     src = src.strip()
     while pos < len(src):
@@ -28,14 +38,18 @@ def parse_all(src):
             if not stack:
                 raise SexprError(f"unbalanced ')' at {pos}")
             node = stack.pop()
-            if not node or not isinstance(node[0], str):
-                raise SexprError(f"a list must start with a label (at {pos})")
+            if not node:
+                raise SexprError(f"empty list at {pos}")
+            if isinstance(node[0], Sym):
+                if any(not isinstance(c, list) for c in node[1:]):
+                    raise SexprError(f"children of ({node[0]} ...) must be nodes (at {pos})")
+            elif len(node) != 1:
+                raise SexprError(f"a terminal node holds exactly one string (at {pos})")
             (stack[-1] if stack else out).append(node)
             continue
-        atom = quoted.replace('\\"', '"') if quoted is not None else bare
         if not stack:
-            raise SexprError(f"bare atom outside a list: {atom!r}")
-        stack[-1].append(atom)
+            raise SexprError(f"atom outside a list at {pos}")
+        stack[-1].append(quoted.replace('\\"', '"') if quoted is not None else Sym(bare))
     if stack:
         raise SexprError("unbalanced '(' at end of input")
     return out
@@ -48,25 +62,49 @@ def parse_one(src):
     return trees[0]
 
 
-def to_string(t):
-    if isinstance(t, str):
-        return t if re.fullmatch(r'[^\s()"]+', t) else '"' + t.replace('"', '\\"') + '"'
-    return "(" + " ".join(to_string(x) for x in t) + ")"
+def leaf(word):
+    return [str(word)]
+
+
+def node(symbol, kids):
+    return [Sym(symbol)] + list(kids)
+
+
+def is_terminal(t):
+    return not isinstance(t[0], Sym)
 
 
 def label(t):
-    return t[0]
+    return None if is_terminal(t) else str(t[0])
 
 
 def children(t):
-    return t[1:]
+    return [] if is_terminal(t) else t[1:]
+
+
+def atom(a):
+    if isinstance(a, Sym):
+        return str(a)
+    return '"' + a.replace('"', '\\"') + '"'
+
+
+def to_string(t):
+    """1 行で書く。"""
+    return "(" + " ".join(atom(c) if i == 0 else to_string(c) for i, c in enumerate(t)) + ")"
+
+
+def pretty(t, indent=0):
+    """1 子 1 行。終端ノードと、終端ノード 1 つだけを持つノードは 1 行に収める。"""
+    pad = "  " * indent
+    kids = children(t)
+    if is_terminal(t) or (len(kids) == 1 and is_terminal(kids[0])):
+        return pad + to_string(t)
+    return "\n".join([pad + "(" + atom(t[0])] + [pretty(c, indent + 1) for c in kids] + [pad + ")"])
 
 
 def words(t):
-    """木の語を左から並べる(yield)。"""
-    if isinstance(t, str):
-        return [t]
-    return [w for c in children(t) for w in words(c)]
+    """木の語を左から並べる。"""
+    return [t[0]] if is_terminal(t) else [w for c in children(t) for w in words(c)]
 
 
 def surface(t):
@@ -77,13 +115,3 @@ def surface(t):
             out += " "
         out += w
     return out
-
-
-def head_word(t):
-    """主要部の語(右端の子をたどる)。"""
-    while not isinstance(t, str):
-        kids = children(t)
-        if not kids:
-            return ""
-        t = kids[-1]
-    return t

@@ -4,7 +4,7 @@
 #   {"kind": "prop", "id": "...", "text": "...", "conf": 0.0〜1.0, "w5h1": {...}}   命題
 #     w5h1(省略可): 5W1H の構造。キーは who/what/when/where/why/how のうち必要なものだけ。値は文字列。
 #     when には時だけでなく条件(「〜の場合」)も入れる。text は人間が読むための文のまま残す
-#     tree(省略可): 命題の句構造の木(S 式の文字列、llint_sexpr.py)。主要部は右端
+#     tree(省略可): 命題の語のまとまりの木(S 式の文字列、形式は llint_sexpr.py)。主要部は右端
 #   {"kind": "rel",  "from": "<prop id>", "to": "<prop id>", "type": "<REL_TYPES>"}  命題間の関係
 # 命題は厳密に定義しない(一致判定はアバウトに行う)。関係の向き: from が前提側、to が結論側。
 # requires は「from が成り立つには to が要る」。contradicts は向きを問わない。

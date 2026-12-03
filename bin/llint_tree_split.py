@@ -1,17 +1,17 @@
 # 文書の節構造(S 式, stdin)を命題と関係(JSON Lines)に分ける。llint_tree_split.sh から呼ばれる。LLM は使わない。
-# 入力の文法:
-#   (doc CLAUSE ...)
-#   CLAUSE = (clause TREE SUB ...)      TREE はその節自身の句構造の木、SUB は従属節
-#   SUB    = (sub 接続表現 CLAUSE)      例: (sub れば (clause (S ...)))
+# 入力の文法(終端ノード・非終端ノードの形は llint_sexpr.py):
+#   (DOC CLAUSE ...)
+#   CLAUSE = (CLAUSE PHRASE SUB ...)       PHRASE はその節自身の句の木、SUB は従属節
+#   SUB    = (SUB ("接続表現") CLAUSE)     例: (SUB ("れば") (CLAUSE (PHRASE ...)))
 # 変換の規則(決定的):
-#   1. 節 1 つ = 命題 1 つ。text は TREE の表層、tree は TREE の S 式。id は文書に現れる順(従属節が先)に d1, d2, ...
+#   1. 節 1 つ = 命題 1 つ。text は PHRASE の表層、tree は PHRASE の S 式(1 行)。id は文書に現れる順(従属節が先)に d1, d2, ...
 #   2. 従属節 → 主節 の向きに、接続表現の型(connectives.tsv)の関係を張る
 #   3. 表に無い接続表現は関係を張らず、stderr に警告する(表に足すのは人間の精錬)
 import csv
 import json
 import sys
 
-from llint_sexpr import SexprError, children, label, parse_all, surface, to_string
+from llint_sexpr import SexprError, children, is_terminal, label, parse_all, surface, to_string
 
 
 def load_connectives(path):
@@ -30,14 +30,14 @@ def main():
     props, rels, unknown = [], [], []
 
     def clause(c):
-        if isinstance(c, str) or label(c) != "clause" or not children(c) or isinstance(children(c)[0], str):
-            raise SexprError(f"expected (clause TREE SUB ...), got {to_string(c)[:60]}")
+        if label(c) != "CLAUSE" or not children(c) or label(children(c)[0]) != "PHRASE":
+            raise SexprError(f"expected (CLAUSE PHRASE SUB ...), got {to_string(c)[:60]}")
         tree, subs = children(c)[0], children(c)[1:]
         sub_ids = []
         for s in subs:
-            if isinstance(s, str) or label(s) != "sub" or len(children(s)) != 2 or not isinstance(children(s)[0], str):
-                raise SexprError(f"expected (sub CONNECTIVE CLAUSE), got {to_string(s)[:60]}")
-            conn, sc = children(s)
+            if label(s) != "SUB" or len(children(s)) != 2 or not is_terminal(children(s)[0]):
+                raise SexprError(f"expected (SUB (\"CONNECTIVE\") CLAUSE), got {to_string(s)[:60]}")
+            conn, sc = children(s)[0][0], children(s)[1]
             sub_ids.append((conn, clause(sc)))
         pid = f"d{len(props) + 1}"
         props.append({"kind": "prop", "id": pid, "text": surface(tree), "conf": 1.0, "tree": to_string(tree)})
@@ -50,8 +50,8 @@ def main():
 
     try:
         for d in docs:
-            if isinstance(d, str) or label(d) != "doc":
-                raise SexprError("top level must be (doc CLAUSE ...)")
+            if label(d) != "DOC":
+                raise SexprError("top level must be (DOC CLAUSE ...)")
             for c in children(d):
                 clause(c)
     except SexprError as ex:

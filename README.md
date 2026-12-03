@@ -20,19 +20,32 @@
 すべて stdin から読み、stdout に書く。メッセージは stderr。  
 命題の抽出は二通りある。二層方式（2・3）を主に使い、1 は比較用に残す。  
 
-- 二層方式: 命題と命題の間は節の構造で分け（決定的）、命題の中は句構造の木（S 式）で持つ
+- 二層方式: 命題と命題の間は節の構造で分け（決定的）、命題の中は語のまとまりの木（S 式）で持つ
+- S 式の形式（[bin/llint_sexpr.py](bin/llint_sexpr.py)）: ノードは木。終端ノードも木（子が無いだけ）。CAR がシンボルなら非終端ノード、文字列なら終端ノード。品詞のラベルは持たず、構造は入れ子で表す
+  ```
+  (PHRASE
+    ("データ")
+    ("の")
+    (PHRASE
+      ("量")
+      ("と")
+      ("質")
+    )
+  )
+  ```
   - LLM の役目は「構造を読む」ことだけ。命題への分割と関係の型は、表 [connectives.tsv](connectives.tsv)（接続表現 → 関係の型）で決まる
 
 1. [bin/llint_text_parse.sh](bin/llint_text_parse.sh) `<model>`: 文書から命題と関係の候補を直接抽出する（LLM: `claude -p`）。5W1H も付ける
-2. [bin/llint_text_tree.sh](bin/llint_text_tree.sh) `<model>`: 文書を節構造と句構造の S 式にする。木は 2 段（S と句）に限る
-   - 判断（語の切り方・句・節の係り先）は LLM、手順（検査・括弧の組み立て）は Python。LLM は括弧を書かず、表（節・句・接続表現・捨てる語）で答える。長い文書で括弧の数を誤らないため
-   - 表の語をつなぐと本文（記号・空白を除く）に一致することを検査する。LLM は本文を切って分類するだけで、語を足す・落とす・書き換えることはできない。捨てた語は stderr に出す
+2. [bin/llint_text_tree.sh](bin/llint_text_tree.sh) `<model>`: 文書を節構造と語のまとまり（入れ子）の S 式にし、pretty print する
+   - 判断（語の切り方・語のまとめ方・節の係り先）は LLM、手順（検査・括弧の補修・S 式の組み立て）は Python。LLM は 1 行 1 節で、本文を括弧でまとめて答える
+   - 括弧の数え間違いはスクリプトの仕事: 行ごとに、対応の無い `)` は捨て、閉じ忘れは行末で閉じる
+   - 語が本文（記号・空白を除く）と一致することを検査する。LLM は本文を切ってまとめるだけで、語を足す・落とす・書き換えることはできない。捨てた語は stderr に出す
    - 段落ごとに渡し、表が検査に通らなければ誤りを添えて 3 回まで試す
 3. [bin/llint_tree_split.sh](bin/llint_tree_split.sh) `<connectives.tsv>`: S 式を命題と関係に分ける（決定的）。表に無い接続表現は警告する
 4. [bin/llint_proposition_edit.sh](bin/llint_proposition_edit.sh): 候補を端末で 1 件ずつ採用・棄却・修正し、確定分だけを出す（人間）
    - 終了コード: 0 = 確定、1 = 中断（出力なし）、2 = 入力の誤り
 5. [bin/llint_document_check.sh](bin/llint_document_check.sh) `<wm> <threshold> <text|w5h1|tree|embed> <tsv|json>`: 文書の命題グラフを .wm と照合する（従来アルゴリズム、LLM なし）
-   - 一致判定（4 通り）: `text` = 文の文字バイグラムの Jaccard 係数、`w5h1` = 5W1H の欄ごと、`tree` = 句構造の木の述語（右端）と項を内容語で比べる、`embed` = 文の埋め込みベクトル（手元の多言語 MiniLM。文書を外に送らない）
+   - 一致判定（4 通り）: `text` = 文の文字バイグラムの Jaccard 係数、`w5h1` = 5W1H の欄ごと、`tree` = 木の述語（右端の子）と項を内容語で比べる、`embed` = 文の埋め込みベクトル（手元の多言語 MiniLM。文書を外に送らない）
    - `embed` では、近さは埋め込みで測り（アバウト）、否定・肯定は木の述語から取り出して食い違えば一致させない（厳密）
    - 指摘: `unsupported_inference`（飛躍）、`unverifiable_inference`（検査できない推論）、`contradiction`（矛盾）、`missing_premise`（足りない前提）
    - 置き換え（`tree`・`embed`）: .wm に「X は Y だ」の形の命題があれば、文書の語 X を Y に置き換えた形も一致の候補にする。使った命題を指摘に書く（1 語・1 段のみ）
@@ -51,7 +64,7 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_records.py)。  
 
 - `meta`: .wm の名前・提案者・署名者（署名者が null の .wm は、ヒトがまだ認めていない）
-- `prop`: 命題（id・文言・確信度。省略可で `w5h1`（5W1H）と `tree`（句構造の S 式））
+- `prop`: 命題（id・文言・確信度。省略可で `w5h1`（5W1H）と `tree`（語のまとまりの S 式。1 行））
 - `rel`: 命題間の関係（implies・causes・requires・contradicts・instance_of）
 
 ## 5. 例
@@ -59,10 +72,10 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 - [examples/software_install.wm.jsonl](examples/software_install.wm.jsonl): ソフトウェアの導入手順の小さな世界モデル（AI が起こした。署名なし）
 - [examples/ffmpeg_doc.md](examples/ffmpeg_doc.md): 飛躍を含む文書
 - [examples/ffmpeg_doc.props.jsonl](examples/ffmpeg_doc.props.jsonl): その命題グラフ（手書き）。飛躍と足りない前提が見つかる
-- [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造・句構造（手書き。LLM の出力と比べる基準）
+- [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造と語のまとまり（手書きを新形式に変換。LLM の出力と比べる基準）
 - [examples/consultation_wait.md](examples/consultation_wait.md): note 記事「[いくつかの命題から導く「診察待ち苦痛ゼロ」の仕組み](https://note.com/kisaburo_y/n/n3b5cb4ece2ff)」の Claude の回答部分
 - [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題間の関係は無い）
-- [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す。表方式の出力。S 式を直接書かせた版は git の履歴にある）
+- [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す。前の版の出力は git の履歴にある）
 - [examples/ffmpeg_doc_apt.props.jsonl](examples/ffmpeg_doc_apt.props.jsonl): 一致判定の弱点の例（「apt」が「コンテナ」に誤って一致する）
 
 ## 6. 分かっている課題
@@ -75,7 +88,7 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 6. software_install.wm に署名がまだ無い
 7. 記事 082 で見えた課題:
    - LLM が従属節と主節の向きを取り違える（「X であれば Y」の X を結論側に置く等）。誤った向きがそのまま「飛躍」として出る
-   - S 式を直接書かせていた版では、LLM が本文に無い語を足していた（例「診察待ちの辛さは重なるから」）。表と本文の照合で防いだ
+   - S 式を直接書かせていた版では、LLM が本文に無い語を足していた（例「診察待ちの辛さは重なるから」）。本文との照合で防いだ
    - 照合のため語は書かれた形のまま（「入れれば」→「入れ」＋「れば」）。原形にしないので `tree` の一致が落ちうる。接続表現の欄に内容語が入ることがある（「通知 を 待つ 60分 と」）
    - 表に無い接続表現が多い（と・ことで・によって・からです・以上 等）。どれを表に足すかはヒトの判断
    - `embed` のしきい値 0.6 は ffmpeg の例では良いが、同じ話題の文どうしが 0.6〜0.7 になる文書では誤一致する
