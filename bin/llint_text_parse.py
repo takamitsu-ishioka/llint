@@ -16,13 +16,13 @@ def main():
         print("Next: rerun; if it keeps failing, check the input text or the claude CLI.", file=sys.stderr)
         sys.exit(1)
     try:
-        meta, props, rels = parse_lines(lines, "llm")
+        meta, props, graphs = parse_lines(lines, "llm")
     except RecordError as ex:
         print(f"llint_text_parse: invalid LLM output: {ex}", file=sys.stderr)
         print("Next: rerun (the LLM output varies), or simplify the input text.", file=sys.stderr)
         sys.exit(1)
-    dump(None, props, rels)
-    print(f"llint_text_parse: {len(props)} proposition(s), {len(rels)} relation(s) (candidates)", file=sys.stderr)
+    dump(None, props, graphs)
+    print(f"llint_text_parse: {len(props)} proposition(s), {len(graphs)} graph(s) (candidates)", file=sys.stderr)
     print("Next: confirm them with llint_proposition_edit.sh, or check them with llint_document_check.sh.", file=sys.stderr)
 
 

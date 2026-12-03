@@ -1,7 +1,8 @@
 #!/bin/bash
 # 命題グラフ(JSON Lines, stdin)を、人が構造を読むための S 式にして stdout に出す(pretty print)。決定的。
-# SSoT は表(JSON Lines)で、S 式はその見え方にすぎない。関係は (SUPPORTS 前提 結論) のように型の名前のノードになり、
-# 関係を支える関係(命題グラフの再帰構造)は入れ子になる。2 回目以降に現れる命題は (PROP ("d4")) と id だけで書く。
+# SSoT は表(JSON Lines)で、S 式はその見え方にすぎない。根の命題グラフ(DOC)から再帰的に下り、
+# 命題グラフは (SUPPORTS ("g1") 前提 結論)・(AND ("g2") A B) のように型の名前の非終端ノード、命題は (PROP ("d1") ("文")) になる。
+# 2 回目以降に現れるノードは (PROP ("d4"))・(SUPPORTS ("g1")) と id だけで書く。
 set -euo pipefail
 
 BASENAME="$(basename "$0")"

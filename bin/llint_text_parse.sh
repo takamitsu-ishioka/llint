@@ -1,7 +1,7 @@
 #!/bin/bash
-# 自然言語の文書(stdin)から、命題と関係の候補を LLM(claude -p)で抽出し、JSON Lines で stdout に出す。
+# 自然言語の文書(stdin)から、命題と命題グラフの候補を LLM(claude -p)で抽出し、JSON Lines で stdout に出す。
 # 出力は候補であって確定ではない。確定は llint_proposition_edit.sh で人間が行う。
-# 関係の型: supports / requires / contradicts / instance_of(llint_records.py を参照)。
+# 命題グラフの型: supports / requires / contradicts / instance_of / and(llint_records.py を参照)。
 set -euo pipefail
 
 BASENAME="$(basename "$0")"
@@ -31,11 +31,13 @@ fi
 system_prompt='You extract a proposition graph from a document. Output JSON Lines only: one JSON object per line, no code fences, no commentary.
 Record kinds:
 {"kind":"prop","id":"d1","text":"<one atomic proposition, in the language of the document>","conf":<0..1, how surely the document asserts it>,"w5h1":{"who":"...","what":"...","when":"...","where":"...","why":"...","how":"..."}}
-{"kind":"rel","from":"<prop id>","to":"<prop id>","type":"supports|requires|contradicts|instance_of"}
+{"kind":"graph","id":"g1","type":"supports|requires|contradicts|instance_of","members":["<premise id>","<conclusion id>"]}
+{"kind":"graph","id":"g2","type":"and","members":["<id>","<id>", ...]}   (premises that only together support a conclusion)
 Rules:
 - One proposition = one claim, action, or condition. Keep the wording close to the document.
-- ids are d1, d2, ... in order of appearance.
-- Direction: from is the premise side, to is the conclusion side. "requires": from needs to.
+- Proposition ids are d1, d2, ... and graph ids g1, g2, ... in order of appearance.
+- A member is a proposition id or a graph id: a graph can support another graph (the claim "X leads to Y" itself).
+- Order of members: premise first, conclusion second. "requires": the first needs the second.
 - Extract only relations the document itself asserts. Do not add knowledge that is not in the document.
 - w5h1: split the proposition into who/what/when/where/why/how. Include only the keys the document states; omit the others.
   "what" is the core claim or action without its conditions. Put conditions ("if ...", "in the case of ...") in "when", means in "how".'

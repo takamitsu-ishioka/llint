@@ -2,7 +2,7 @@
 # llint_proposition_edit.sh から呼ばれる。対話は端末(/dev/tty)で行うので、パイプは汚れない。
 # 階層化入力モデル: 選択フレーム(a/r/e/q)→ e で入力フレーム(新しい文言)。
 #   入力フレームで空行 = キャンセル(選択フレームへ 1 段戻る)。最上位の q = 全体の中断。
-# 関係は、両端の命題がどちらも採用されたものだけを出す。
+# 命題グラフは、子がすべて残ったものだけを出す(doc は残った子だけで作り直す)。
 # exit code: 0 = 確定して出力した、1 = 中断した(何も出力しない)、2 = 入力の誤り。
 import sys
 
@@ -20,7 +20,7 @@ def ask(tty_in, tty_out, prompt):
 
 def main():
     try:
-        meta, props, rels = parse_lines(sys.stdin, "stdin")
+        meta, props, graphs = parse_lines(sys.stdin, "stdin")
     except RecordError as ex:
         print(f"llint_proposition_edit: {ex}", file=sys.stderr)
         print("Next: fix the input, then rerun.", file=sys.stderr)
@@ -40,8 +40,8 @@ def main():
     items = list(props.values())
     try:
         for n, p in enumerate(items, 1):
-            outgoing = [f"  {r['type']} → {r['to']}: {props[r['to']]['text'] if r['to'] in props else '（矢印）'}"
-                        for r in rels if r["from"] == p["id"]]
+            outgoing = [f"  {g['id']} {g['type']} {' '.join(g['members'])}" for g in graphs.values()
+                        if g["type"] != "doc" and p["id"] in g["members"]]
             tty_out.write(f"\n[{n}/{len(items)}] {p['id']} (conf {p['conf']}): {p['text']}\n")
             for o in outgoing:
                 tty_out.write(o + "\n")
@@ -65,18 +65,23 @@ def main():
         print("Next: rerun when ready.", file=sys.stderr)
         sys.exit(1)
 
-    # 関係を指す関係もあるので、両端が残るものを増えなくなるまで集める
-    kept_ids, kept_rels = set(kept), []
-    while True:
-        more = [r for r in rels if r not in kept_rels and r["from"] in kept_ids and r["to"] in kept_ids]
-        if not more:
-            break
-        kept_rels.extend(more)
-        kept_ids.update(r["id"] for r in more if r.get("id"))
-    kept_rels = [r for r in rels if r in kept_rels]
-    dump(None, kept, kept_rels)
+    # 命題グラフを子に持つ命題グラフもあるので、子がすべて残るものを子から順に(再帰的に)決める
+    memo = {}
+
+    def keeps(i):
+        if i in props:
+            return i in kept
+        if i not in memo:
+            memo[i] = all(keeps(m) for m in graphs[i]["members"])
+        return memo[i]
+    kept_graphs = {i: g for i, g in graphs.items() if g["type"] != "doc" and keeps(i)}
+    for i, g in graphs.items():
+        if g["type"] == "doc":
+            inner = {m for k in kept_graphs.values() for m in k["members"]}
+            kept_graphs[i] = {**g, "members": [x for x in list(kept) + list(kept_graphs) if x not in inner]}
+    dump(None, kept, kept_graphs)
     print(f"llint_proposition_edit: kept {len(kept)}/{len(props)} proposition(s), "
-          f"{len(kept_rels)}/{len(rels)} relation(s)", file=sys.stderr)
+          f"{len(kept_graphs)}/{len(graphs)} graph(s)", file=sys.stderr)
     print("Next: append to a world model, or check with llint_document_check.sh.", file=sys.stderr)
 
 

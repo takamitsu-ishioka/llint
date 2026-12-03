@@ -15,6 +15,9 @@
 #       判断なので LLM が節ごとに決める(接続表現の表で決め打ちしない)。S 式では (CLAUSE (ASSERT ("0.9")) PHRASE SUB ...)
 #     本文は語を空白で区切り、まとまりを ( ) で囲む。例: ((情報 と 自由) の 欠如) に 由来 する
 #     指示語は {本文の語 = 指示先} と書く。例: {これ = 検査} を 先に 片付けて しまえ。S 式では (REF ("これ") (PHRASE ("検査")))
+#   <aN> <親> <接続表現> - &   AND の行: そろって初めて親を支える節のまとまり(「検査が 終わってい て 来院してい れば」)。
+#     本文の代わりに & と書き、主張の度合いは - 。まとまりの節は親の列にこの id を書き、接続表現(て・し 等)は - でもよい。
+#     S 式では (SUB ("れば") (AND (ITEM ("て") CLAUSE) (ITEM CLAUSE)))。命題グラフでは型 and になる
 #   skip - - - <語 語 ...>   どの命題にも入れない語(談話標識・分裂文の「〜なのは」等)。捨てたことが stderr に残る
 # 括弧の数え間違いはスクリプトの仕事: 行ごとに、対応の無い ) は捨て、閉じ忘れは行末で閉じる(補修したことを stderr に出す)
 # 検査(決定的): (1) 全行の語と接続表現の文字の集まりが、段落から記号と空白を除いた文字の集まりに等しい
@@ -105,6 +108,8 @@ def build(para_path, doc_path):
         doc = IGNORED.sub("", f.read())
     rows = [l for l in sys.stdin.read().splitlines() if l.strip() and not l.startswith("```")]
     parent, conn, tree, asserted, onarrow, order, got = {}, {}, {}, {}, {}, [], []
+    # AND の id は先に集める(まとまりの節が AND の行より前に来てもよい)
+    ands = {c[0].strip() for c in (l.rstrip().split("\t") for l in rows) if len(c) == 5 and c[4].strip() == "&"}
     for n, line in enumerate(rows, 1):
         cols = line.rstrip().split("\t")
         if len(cols) != 5:
@@ -117,6 +122,19 @@ def build(para_path, doc_path):
             continue
         if cid in parent or cid == "-":
             fail(f"line {n}: bad or duplicate clause id {cid}")
+        if body == "&":
+            if deg != "-" or par == "-":
+                fail(f"line {n}: an AND line is <id> <parent> <connective> - & (it has a parent and no assert)")
+            order.append(cid)
+            parent[cid], conn[cid] = None, c
+            if "->" in par:
+                onarrow[cid] = tuple(x.strip() for x in par.split("->", 1))
+            else:
+                parent[cid] = par
+                if c == "-":
+                    fail(f"line {n}: an AND under a clause needs a connective (parent {par})")
+            got.append(IGNORED.sub("", c if c != "-" else ""))
+            continue
         try:
             degree = float(deg)
         except ValueError:
@@ -133,9 +151,11 @@ def build(para_path, doc_path):
             conn[cid] = c
         else:
             parent[cid] = None if par == "-" else par
-            if (par == "-") != (c == "-"):
+            if par in ands:
+                pass  # AND のまとまりの節: 接続表現(て・し 等)は - でもよい
+            elif (par == "-") != (c == "-"):
                 fail(f"line {n}: a subordinate clause needs a connective, a main clause none (parent {par}, connective {c})")
-            if c != "-":
+            if c != "-" or par in ands:
                 conn[cid] = c
         order.append(cid)
         text = IGNORED.sub("", "".join(words(t)) + (c if c != "-" else ""))
@@ -144,6 +164,12 @@ def build(para_path, doc_path):
         got.append(text)
     if not order:
         fail("no clause")
+    for a in ands:
+        members = [m for m in order if parent.get(m) == a]
+        if len(members) < 2:
+            fail(f"AND {a} needs 2 or more clauses (lines whose parent is {a})")
+        if any(m in ands for m in members):
+            fail(f"AND {a}: a member cannot be another AND")
     for cid, (a, b) in onarrow.items():
         if a not in parent or parent[a] != b:
             fail(f"clause {cid}: arrow {a}->{b} does not exist (clause {a} must be subordinate to {b})")
@@ -165,7 +191,11 @@ def build(para_path, doc_path):
     def arrow(s):
         # 矢印 s → 親 を支える節は、矢印の SUB の中に入れ子にする
         inner = [arrow(t) for t in order if onarrow.get(t, (None,))[0] == s]
-        return node("SUB", [leaf(conn[s]), clause(s)] + inner)
+        return node("SUB", [leaf(conn[s]), conj(s) if s in ands else clause(s)] + inner)
+
+    def conj(a):
+        return node("AND", [node("ITEM", ([leaf(conn[m])] if conn[m] != "-" else []) + [clause(m)])
+                            for m in order if parent[m] == a])
 
     def clause(cid):
         subs = [arrow(s) for s in order if parent[s] == cid]

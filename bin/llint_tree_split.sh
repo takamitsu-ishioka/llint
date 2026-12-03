@@ -1,6 +1,7 @@
 #!/bin/bash
-# 文書の節構造(S 式, stdin)を、命題と関係(JSON Lines)に分けて stdout に出す。LLM は使わない(決定的)。
-# 節 1 つが命題 1 つになり、従属節 → 主節 に接続表現の型(<connectives.tsv>)の関係を張る。
+# 文書の節構造(S 式, stdin)を、命題と命題グラフ(JSON Lines)に分けて stdout に出す。LLM は使わない(決定的)。
+# 節 1 つが命題 1 つになり、従属節 → 主節 に接続表現の型(<connectives.tsv>)の命題グラフ [前提, 結論] を作る。
+# AND(そろって 1 つの前提になる節)は型 and の命題グラフになる。文書全体は型 doc の命題グラフ g0 になる。
 # 入力は llint_text_tree.sh の出力。文法は llint_tree_split.py の先頭を参照。
 set -euo pipefail
 

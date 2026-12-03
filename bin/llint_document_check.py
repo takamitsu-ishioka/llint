@@ -35,7 +35,7 @@ import json
 import re
 import sys
 
-from llint_records import RecordError, load_file, parse_lines
+from llint_records import BINARY_TYPES, RecordError, load_file, parse_lines, root
 from llint_sexpr import children, is_terminal, leaf, parse_one, resolve, surface, to_string, words
 
 STRENGTH = ("supports",)
@@ -185,11 +185,11 @@ def best_match(prop, wm_props, threshold, matcher, isas):
     return (best, score, via) if best is not None and score >= threshold else (None, score, None)
 
 
-def has_path(src, dst, rels):
+def has_path(src, dst, wm_graphs):
     nxt = {}
-    for r in rels:
-        if r["type"] in STRENGTH:
-            nxt.setdefault(r["from"], []).append(r["to"])
+    for g in wm_graphs.values():
+        if g["type"] in STRENGTH:
+            nxt.setdefault(g["members"][0], []).append(g["members"][1])
     seen, stack = set(), [src]
     while stack:
         v = stack.pop()
@@ -202,7 +202,9 @@ def has_path(src, dst, rels):
     return False
 
 
-def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
+def check(doc_props, doc_graphs, wm_props, wm_graphs, threshold, matcher):
+    """文書の根の命題グラフから再帰的に下りて、各ノードに規則を当てる。命題(終端)には命題の規則、
+    命題グラフ(非終端)には、子を先に検査してから、そのグラフの型の規則を当てる。"""
     match, vias = {}, {}
     isas = isa_props(wm_props)
     for d in doc_props.values():
@@ -219,41 +221,53 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
     def issue(kind, doc_ref, wm_ref, score, msg):
         issues.append({"issue": kind, "doc": doc_ref, "wm": wm_ref, "score": round(score, 3), "message": msg})
 
-    for r in doc_rels:
-        if r["type"] not in STRENGTH or r["from"] not in doc_props or r["to"] not in doc_props:
-            continue  # 矢印を支える関係(再帰)は unstated_assumption で扱う
-        (wa, sa), (wb, sb) = match[r["from"]], match[r["to"]]
-        a, b = doc_props[r["from"]], doc_props[r["to"]]
-        base = 1.0
-        if wa is None or wb is None:
-            missing = [x["id"] for x, w in ((a, wa), (b, wb)) if w is None]
-            issue("unverifiable_inference", f"{a['id']}->{b['id']}", "", base,
-                  f"「{a['text']}」→「{b['text']}」: 世界モデルに一致する命題が無い ({', '.join(missing)})")
-        elif not has_path(wa["id"], wb["id"], wm_rels):
-            issue("unsupported_inference", f"{a['id']}->{b['id']}", f"{wa['id']}->{wb['id']}", base * sa * sb,
-                  f"「{a['text']}」→「{b['text']}」: 世界モデルに {wa['id']} から {wb['id']} への経路が無い（飛躍）{why(a['id'], b['id'])}")
-
     by_wm = {}
     for did, (w, s) in match.items():
         if w is not None:
             by_wm.setdefault(w["id"], []).append((did, s))
-    for r in wm_rels:
-        if r["type"] == "contradicts" and r["from"] in by_wm and r["to"] in by_wm:
-            for d1, s1 in by_wm[r["from"]]:
-                for d2, s2 in by_wm[r["to"]]:
-                    p1, p2 = doc_props[d1], doc_props[d2]
-                    issue("contradiction", f"{d1},{d2}", f"{r['from']},{r['to']}", p1["conf"] * p2["conf"] * s1 * s2,
-                          f"「{p1['text']}」と「{p2['text']}」は世界モデル上で矛盾する{why(d1, d2)}")
-        if r["type"] == "requires" and r["from"] in by_wm and r["to"] not in by_wm:
-            need = wm_props[r["to"]]
-            for d, s in by_wm[r["from"]]:
-                p = doc_props[d]
-                issue("missing_premise", d, f"{r['from']}->{r['to']}", p["conf"] * s,
-                      f"「{p['text']}」には前提「{need['text']}」が要るが、文書に無い{why(d)}")
-
+    wm_pairs = [g for g in wm_graphs.values() if g["type"] in BINARY_TYPES
+                and all(m in wm_props for m in g["members"])]
     signed = {k: w for k, w in wm_props.items() if w["signed"]}
     unsigned = {k: w for k, w in wm_props.items() if not w["signed"]}
-    supported = {r["to"] for r in doc_rels if r["type"] in STRENGTH}
+    # 文書の中で支えられているノード(命題でも矢印でもよい)と、その支え
+    backers = {}
+    for g in doc_graphs.values():
+        if g["type"] in STRENGTH:
+            backers.setdefault(g["members"][1], []).append(g["members"][0])
+
+    def show(i):
+        # 読む文と一致判定用の文。命題は文、矢印は〔X ならば Y〕、and は〔X かつ Y〕
+        if i in doc_props:
+            return doc_props[i]["text"], sentence_of(doc_props[i])
+        g = doc_graphs[i]
+        parts = [show(m) for m in g["members"]]
+        sep = {"supports": "ならば", "and": "かつ"}.get(g["type"], f" {g['type']} ")
+        return "〔" + sep.join(p[0] for p in parts) + "〕", sep.join(p[1] for p in parts)
+
+    def quoted(i):
+        return f"「{doc_props[i]['text']}」" if i in doc_props else show(i)[0]
+
+    def conjuncts(i):
+        # and を命題の並びに開く。命題でも and でもないものを含めば None
+        if i in doc_props:
+            return [i]
+        if doc_graphs[i]["type"] != "and":
+            return None
+        out = []
+        for m in doc_graphs[i]["members"]:
+            c = conjuncts(m)
+            if c is None:
+                return None
+            out += c
+        return out
+
+    def assertion(i):
+        # 主張の度合い。and は最も弱い子に等しい(一つでも仮定なら、まとまりも仮定)
+        if i in doc_props:
+            return doc_props[i]["conf"]
+        if doc_graphs[i]["type"] == "and":
+            return min(assertion(m) for m in doc_graphs[i]["members"])
+        return 1.0
 
     def gap(unit):
         if best_match(unit, signed, threshold, matcher, isas)[0] is not None:
@@ -263,36 +277,121 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
             return 1 - w["conf"] * s, f"署名の無い {w['id']}「{w['text']}」（一致度 {s:.2f}）にだけつながる"
         return 1.0, "どの .wm にもつながらない"
 
-    rel_by_id = {r["id"]: r for r in doc_rels if r.get("id")}
-
-    def show(i):
-        # 命題は文、矢印は「X ならば Y」(入れ子は 〔 〕で囲む)。read = 人が読む文、sent = 一致判定用(指示語を解決)
+    def ground(i):
+        # 前提 i の根拠の欠け。文書の中で支えられていれば、その支えを検査するので 0
+        if i in backers:
+            return 0.0, f"文書の {', '.join(backers[i])} に支えられる"
         if i in doc_props:
-            return doc_props[i]["text"], sentence_of(doc_props[i])
-        a, b = show(rel_by_id[i]["from"]), show(rel_by_id[i]["to"])
-        return f"〔{a[0]}ならば{b[0]}〕", f"{a[1]}ならば{b[1]}"
+            return gap(doc_props[i])
+        g = doc_graphs[i]
+        if g["type"] == "and":
+            worst = max(((ground(m), m) for m in g["members"]), key=lambda x: x[0][0])
+            (gm, wm_why), m = worst
+            return gm, f"最も弱い子 {m}: {wm_why}"
+        return gap({"id": i, "conf": 1.0, "text": show(i)[1]})
 
-    for r in doc_rels:
-        if r["type"] not in STRENGTH or r["from"] not in doc_props or r["from"] in supported:
-            continue
-        x, t = doc_props[r["from"]], r["to"]
-        c = x["conf"]
-        gx, why_x = gap(x)
+    def prop_rules(d):
+        w, s = match[d]
+        if w is None:
+            return
+        p = doc_props[d]
+        for g in wm_pairs:
+            need_id = g["members"][1]
+            if g["type"] == "requires" and g["members"][0] == w["id"] and need_id not in by_wm:
+                issue("missing_premise", d, f"{w['id']}->{need_id}", p["conf"] * s,
+                      f"「{p['text']}」には前提「{wm_props[need_id]['text']}」が要るが、文書に無い{why(d)}")
+
+    def inference(g):
+        # 文書の supports [A, B] に、.wm 上で対応する経路があるか。A は命題か、命題の and
+        a, b = g["members"]
+        prem = conjuncts(a)
+        if prem is None or b not in doc_props:
+            return
+        ends = prem + [b]
+        missing = [x for x in ends if match[x][0] is None]
+        ref, msg = f"{a}->{b}", f"{quoted(a)}→「{doc_props[b]['text']}」"
+        if missing:
+            issue("unverifiable_inference", ref, "", 1.0,
+                  f"{msg}: 世界モデルに一致する命題が無い ({', '.join(missing)})")
+            return
+        wb, sb = match[b]
+        if any(has_path(match[x][0]["id"], wb["id"], wm_graphs) for x in prem):
+            return
+        sa = min(match[x][1] for x in prem)
+        wa = ",".join(match[x][0]["id"] for x in prem)
+        issue("unsupported_inference", ref, f"{wa}->{wb['id']}", sa * sb,
+              f"{msg}: 世界モデルに {wa} から {wb['id']} への経路が無い（飛躍）{why(*ends)}")
+
+    def unstated(g):
+        # 根 X(文書の中で支えられていない前提)から T への矢印。条件を主張していない分だけ、つながりの方を問う
+        x, t = g["members"]
+        if x in backers:
+            return
+        c = assertion(x)
+        gx, why_x = ground(x)
         if t in doc_props and best_match(doc_props[t], signed, threshold, matcher, isas)[0] is not None:
             gc, why_c = 0.0, "結論が署名済みの前提につながる"
-        elif r.get("id") in supported:
-            # この矢印は文書の別の命題に支えられている(再帰)。支える命題を根として同じ規則で検査する
-            backers = [b["from"] for b in doc_rels if b["to"] == r["id"] and b["type"] in STRENGTH]
-            gc, why_c = 0.0, f"矢印は文書の {', '.join(backers)} に支えられる（そちらを根として検査）"
+        elif g["id"] in backers:
+            gc, why_c = 0.0, f"矢印は文書の {', '.join(backers[g['id']])} に支えられる（そちらを根として検査）"
         else:
-            gc, why_c = gap({"id": f"{x['id']}->{t}", "conf": 1.0, "text": f"{sentence_of(x)}ならば{show(t)[1]}"})
+            gc, why_c = gap({"id": f"{x}->{t}", "conf": 1.0, "text": f"{show(x)[1]}ならば{show(t)[1]}"})
         score = c * gx + (1 - c) * gc
         if score > 0:
-            issue("unstated_assumption", f"{x['id']}->{t}", "", score,
-                  f"根「{x['text']}」（主張の度合い {c:.2f}）: {why_x}。"
-                  f"「{x['text']}」ならば{show(t)[0] if t in rel_by_id else '「' + show(t)[0] + '」'}"
-                  f"（仮定の度合い {1 - c:.2f}）: {why_c}")
+            issue("unstated_assumption", f"{x}->{t}", "", score,
+                  f"根{quoted(x)}（主張の度合い {c:.2f}）: {why_x}。"
+                  f"{quoted(x)}ならば{quoted(t)}（仮定の度合い {1 - c:.2f}）: {why_c}")
 
+    def props_under(i, acc):
+        if i in doc_props:
+            acc.setdefault(i)
+        else:
+            for m in doc_graphs[i]["members"]:
+                props_under(m, acc)
+        return acc
+
+    def doc_rules(g):
+        # 文書全体の規則: .wm の contradicts で結ばれた 2 命題に、文書の命題がそれぞれ一致する
+        inside = props_under_graph(g)
+        for w in wm_pairs:
+            a, b = w["members"]
+            if w["type"] != "contradicts" or a not in by_wm or b not in by_wm:
+                continue
+            for d1, s1 in by_wm[a]:
+                for d2, s2 in by_wm[b]:
+                    if d1 not in inside or d2 not in inside:
+                        continue
+                    p1, p2 = doc_props[d1], doc_props[d2]
+                    issue("contradiction", f"{d1},{d2}", f"{a},{b}", p1["conf"] * p2["conf"] * s1 * s2,
+                          f"「{p1['text']}」と「{p2['text']}」は世界モデル上で矛盾する{why(d1, d2)}")
+
+    def props_under_graph(g):
+        acc = {}
+        for m in g["members"]:
+            props_under(m, acc)
+        return acc
+
+    done = set()
+
+    def visit(i):
+        if i in done:
+            return
+        done.add(i)
+        if i in doc_props:
+            prop_rules(i)
+            return
+        g = doc_graphs[i]
+        for m in g["members"]:
+            visit(m)
+        if g["type"] in STRENGTH:
+            inference(g)
+            unstated(g)
+
+    def check_graph(g):
+        for m in g["members"]:
+            visit(m)
+        doc_rules(g)
+
+    check_graph(root(doc_props, doc_graphs))
     unmatched = [d for d, (w, _) in match.items() if w is None]
     return issues, match, unmatched, vias
 
@@ -300,15 +399,16 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
 def main():
     wm_paths, threshold, matcher, fmt = sys.argv[1].split(","), float(sys.argv[2]), sys.argv[3], sys.argv[4]
     try:
-        wm_props, wm_rels = {}, []
+        wm_props, wm_graphs = {}, {}
         for path in wm_paths:
-            meta, props, rels = load_file(path)
+            meta, props, graphs = load_file(path)
+            for k in list(props) + list(graphs):
+                if k in wm_props or k in wm_graphs:
+                    raise RecordError(f"{path}: id {k} is also in another .wm")
             for k, w in props.items():
-                if k in wm_props:
-                    raise RecordError(f"{path}: prop id {k} is also in another .wm")
                 wm_props[k] = {**w, "signed": bool(meta and meta.get("signed_by"))}
-            wm_rels.extend(rels)
-        _, doc_props, doc_rels = parse_lines(sys.stdin, "stdin")
+            wm_graphs.update(graphs)
+        _, doc_props, doc_graphs = parse_lines(sys.stdin, "stdin")
     except (RecordError, OSError) as ex:
         print(f"llint_document_check: {ex}", file=sys.stderr)
         print("Next: fix the reported record, then rerun.", file=sys.stderr)
@@ -317,7 +417,7 @@ def main():
         print("llint_document_check: no propositions on stdin", file=sys.stderr)
         print("Next: pipe the output of llint_text_parse.sh (or llint_proposition_edit.sh) into this command.", file=sys.stderr)
         sys.exit(2)
-    issues, match, unmatched, vias = check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher)
+    issues, match, unmatched, vias = check(doc_props, doc_graphs, wm_props, wm_graphs, threshold, matcher)
     issues.sort(key=lambda i: -i["score"])
     if fmt == "json":
         json.dump({"issues": issues,

@@ -14,11 +14,14 @@
 ### 定義
 
 - 命題: 節 1 つ。厳密には定義しない（一致判定はアバウトに行う）
-- 世界モデル（.wm）: 命題と関係の集まり。ヒトが署名したものと、署名の無いもの（AI の提案など）がある
-- 関係 supports: 因果（ので）と論理的帰結（ならば）を区別しない。両者は矢印の時間軸に対する角度の違いにすぎず、現実に 90°（時間を含まない純粋な論理）の例はほぼ無い（それは対象外の形式体系の中にある）
+- 世界モデル（.wm）: 命題と命題グラフの集まり。ヒトが署名したものと、署名の無いもの（AI の提案など）がある
+- 命題グラフ: 型（supports・and 等）と、順序のある子を持つまとまり。子は命題か命題グラフ。係り受けの木の非終端ノードにあたり、命題は終端ノードにあたる。文書全体も 1 つの命題グラフ（型 doc）
+- supports: 因果（ので）と論理的帰結（ならば）を区別しない。両者は矢印の時間軸に対する角度の違いにすぎず、現実に 90°（時間を含まない純粋な論理）の例はほぼ無い（それは対象外の形式体系の中にある）
 - 主張の度合い（命題の `conf`、0〜1）: 推論の中で、成り立つものとして置かれているか（1）、仮定として置かれているか（0）。話者の確信度（と思う・らしい）は含めない。推論の正しさに関わらないため
-- 根: 文書の中で、他の命題に支えられていない命題
-- 命題グラフの再帰構造: 関係（矢印）も命題であり、ほかの命題に支えられる。例: 「検査は短い」が「検査を先に済ませれば、待ちは場所を問わない」という矢印そのものを支える
+- 根: 文書の中で、他の命題に支えられていない前提（命題か、and のまとまり）
+- 命題グラフの再帰構造: 命題グラフ（矢印やまとまり）も、ほかの命題グラフの子になる
+  - 矢印を支える: 「検査は短い」が「検査を先に済ませれば、待ちは場所を問わない」という矢印そのものを支える
+  - まとまり（and）: 「検査が終わっていて、患者が来院していれば」の 2 つの条件は、そろって 1 つの前提になる。それぞれが単独で支える場合（矢印が 2 本）とは区別する
 - 一致: しきい値以上で最も近い命題
 
 ### 倫理
@@ -55,17 +58,18 @@
   )
   ```
 - 指示語は `(REF 本文の語 指示先)` で表す。例: `(REF ("これ") (PHRASE ("検査")))`。表層（命題の文）は本文の語のまま、一致判定は指示先に置き換えて行う
-  - LLM の役目は「構造を読む」ことだけ。命題への分割と関係の型は、表 [connectives.tsv](connectives.tsv)（接続表現 → 関係の型）で決まる
+  - LLM の役目は「構造を読む」ことだけ。命題への分割と命題グラフの型は、表 [connectives.tsv](connectives.tsv)（接続表現 → 型）で決まる
 
-1. [bin/llint_text_parse.sh](bin/llint_text_parse.sh) `<model>`: 文書から命題と関係の候補を直接抽出する（LLM: `claude -p`）。5W1H も付ける
+1. [bin/llint_text_parse.sh](bin/llint_text_parse.sh) `<model>`: 文書から命題と命題グラフの候補を直接抽出する（LLM: `claude -p`）。5W1H も付ける
 2. [bin/llint_text_tree.sh](bin/llint_text_tree.sh) `<model>`: 文書を節構造と語のまとまり（入れ子）の S 式にし、pretty print する
    - 判断（語の切り方・語のまとめ方・節の係り先）は LLM、手順（検査・括弧の補修・S 式の組み立て）は Python。LLM は 1 行 1 節で、本文を括弧でまとめて答える
    - 括弧の数え間違いはスクリプトの仕事: 行ごとに、対応の無い `)` は捨て、閉じ忘れは行末で閉じる
    - 節は、節ではなく矢印を支えてもよい（親の列に `c2->c1`）。S 式では矢印の SUB の中に SUB を入れ子にする
+   - そろって初めて親を支える節は AND の行（本文 `&`）でまとめる。S 式では `(SUB ("れば") (AND (ITEM ("て") CLAUSE) (ITEM CLAUSE)))`
    - 指示語（これ・この非対称性 等）の指示先は LLM が書き（Attention で読めている）、指示先が文書に本文として現れることを Python が検査する。指示先を読めるよう、前の段落を文脈として添える
    - 語が本文（記号・空白を除く）と一致することを検査する。LLM は本文を切ってまとめるだけで、語を足す・落とす・書き換えることはできない。捨てた語は stderr に出す
    - 段落ごとに渡し、表が検査に通らなければ誤りを添えて 3 回まで試す
-3. [bin/llint_tree_split.sh](bin/llint_tree_split.sh) `<connectives.tsv>`: S 式を命題と関係に分ける（決定的）。表に無い接続表現は警告する
+3. [bin/llint_tree_split.sh](bin/llint_tree_split.sh) `<connectives.tsv>`: S 式を命題と命題グラフに分ける（決定的）。表に無い接続表現は警告する。文書全体を型 doc の命題グラフ `g0` にする
 4. [bin/llint_commonsense_propose.sh](bin/llint_commonsense_propose.sh) `<model> <conf>`: 文書を読むときに読み手が補う常識を LLM に挙げさせ、署名の無い .wm にする（AI の提案）
 5. [bin/llint_proposition_edit.sh](bin/llint_proposition_edit.sh): 候補を端末で 1 件ずつ採用・棄却・修正し、確定分だけを出す（人間）
    - 終了コード: 0 = 確定、1 = 中断（出力なし）、2 = 入力の誤り
@@ -75,19 +79,42 @@
    - 指摘: `unsupported_inference`（飛躍）、`unverifiable_inference`（検査できない推論）、`contradiction`（矛盾）、`missing_premise`（足りない前提）、`unstated_assumption`（前提以外の仮定: 因果の鎖の根が、ヒトの署名した .wm につながらない）
    - `unstated_assumption`: 根 X の主張の度合いを c として、score = c × gap(X) + (1 − c) × gap(「X ならば Y」)。gap は署名済みの .wm につながれば 0、署名の無い .wm にだけなら 1 − 確信度 × 一致度、どこにもつながらなければ 1
    - .wm はカンマ区切りで複数与えられる（例: ヒトの前提と、AI が提案した常識）
-   - 再帰: 矢印が文書の別の命題に支えられていれば、矢印の側はその命題を根として同じ規則で検査する
+   - 検査は根の命題グラフ（doc）を引数とする再帰関数: 子を先に検査してから、そのグラフの型の規則を当てる（命題には `missing_premise`、supports には推論と `unstated_assumption`、doc には `contradiction`）
+   - 矢印が文書の別の命題に支えられていれば、矢印の側はその命題を根として検査する。and の主張の度合いは子の最小、gap は子の最大
 7. [bin/llint_graph_render.sh](bin/llint_graph_render.sh): 命題グラフ（表）を、人が構造を読むための S 式にする（決定的）。SSoT は表で、S 式は見え方
    ```
-   (SUPPORTS
-     (PROP ("d1") ("これを先に片付けてしまえ") (CONF ("0.4")))
-     (PROP ("d3") ("以降の待ちは完全に場所を問わなくなります"))
-     (BACKED_BY
+   (DOC
+     ("g0")
+     (SUPPORTS
+       ("g3")
+       (PROP
+         ("d4")
+         ("検査の実施時間は短い")
+       )
        (SUPPORTS
-         (PROP ("d2") ("実施時間自体は短い"))
+         ("g2")
+         (AND
+           ("g1")
+           (PROP
+             ("d1")
+             ("検査が終わっている")
+             (CONF ("0.3"))
+           )
+           (PROP
+             ("d2")
+             ("患者が来院している")
+             (CONF ("0.3"))
+           )
+         )
+         (PROP
+           ("d3")
+           ("患者はどこで待ってもよい")
+         )
        )
      )
    )
    ```
+   - 2 回目以降に現れるノードは `(PROP ("d1"))`・`(SUPPORTS ("g1"))` と id だけで書く（同じ命題が複数の矢印に関わる）
    - 置き換え（`tree`・`embed`）: .wm に「X は Y だ」の形の命題があれば、文書の語 X を Y に置き換えた形も一致の候補にする。使った命題を指摘に書く（1 語・1 段のみ）
    - 指摘の確信度 = 命題の確信度 × 一致度（構想 §4.3）
    - 終了コード: 0 = 指摘なし、1 = 指摘あり、2 = 入力・引数の誤り
@@ -105,7 +132,11 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 
 - `meta`: .wm の名前・提案者・署名者（署名者が null の .wm は、ヒトがまだ認めていない）
 - `prop`: 命題（id・文言・確信度。省略可で `w5h1`（5W1H）と `tree`（語のまとまりの S 式。1 行））
-- `rel`: 命題間の関係（supports・requires・contradicts・instance_of）。`id`（省略可）を持てば、ほかの関係の `from`・`to` から指せる（関係を支える関係）。id は命題と関係を通して一意、循環は不可
+- `prop`（命題）と `graph`（命題グラフ）を型で見分ける。係り受けの木の終端ノードと非終端ノードにあたる
+- `graph`: `{"kind":"graph","id":"g1","type":"supports","members":["d1","d2"]}`。子 `members` は命題か命題グラフの id
+  - supports・requires・contradicts・instance_of は子が 2 つ（前提側が先）。and は 2 つ以上。doc は文書全体で 0〜1 個
+  - doc があれば、すべてのノードが doc から辿れなければならない（孤立は不可）。無ければ、どのグラフの子でもないノードを根とみなす
+  - id は命題と命題グラフを通して一意。同じノードが複数のグラフの子になってよい（有向非巡回グラフ）。循環は不可
   - supports は因果（ので）と論理的帰結（ならば）を区別しない。両者は矢印の時間軸に対する角度の違いにすぎず、現実に 90°（時間を含まない純粋な論理）の例はほぼ無い
   - 条件か主張かは、根の命題の `conf`（主張の度合い、0〜1）で表す。度合いは判断なので LLM が節ごとに決める（接続表現の表で決め打ちしない）
 
@@ -116,7 +147,7 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 - [examples/ffmpeg_doc.props.jsonl](examples/ffmpeg_doc.props.jsonl): その命題グラフ（手書き）。飛躍と足りない前提が見つかる
 - [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造と語のまとまり（手書きを新形式に変換。LLM の出力と比べる基準）
 - [examples/consultation_wait.md](examples/consultation_wait.md): note 記事「[いくつかの命題から導く「診察待ち苦痛ゼロ」の仕組み](https://note.com/kisaburo_y/n/n3b5cb4ece2ff)」の Claude の回答部分
-- [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題間の関係は無い）
+- [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題グラフは無い）
 - [examples/consultation_wait.commonsense.wm.jsonl](examples/consultation_wait.commonsense.wm.jsonl): 同じ記事を読むときの常識（Sonnet の提案。署名なし）
 - [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す。前の版の出力は git の履歴にある）
 - [examples/ffmpeg_doc_apt.props.jsonl](examples/ffmpeg_doc_apt.props.jsonl): 一致判定の弱点の例（「apt」が「コンテナ」に誤って一致する）
@@ -135,5 +166,5 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
    - 照合のため語は書かれた形のまま（「入れれば」→「入れ」＋「れば」）。原形にしないので `tree` の一致が落ちうる。接続表現の欄に内容語が入ることがある（「通知 を 待つ 60分 と」）
    - 表に無い接続表現が多い（と・ことで・によって・からです・以上 等）。どれを表に足すかはヒトの判断
    - `embed` のしきい値 0.6 は ffmpeg の例では良いが、同じ話題の文どうしが 0.6〜0.7 になる文書では誤一致する
-   - 前提だけの .wm（関係なし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「前提以外に何を使ったか」は `unstated_assumption` で見る
+   - 前提だけの .wm（命題グラフなし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「前提以外に何を使ったか」は `unstated_assumption` で見る
 8. `unstated_assumption` の「X ならば Y」の側は、前提から導けるかを問うべきだが、埋め込みの近さは話題の近さで、導けるか（含意）ではない。同じ話題の長い文はどれも 0.6〜0.7 で前提に一致し、ほぼ全部「つながる」になる
