@@ -22,6 +22,12 @@
 #   unverifiable_inference: 同上で、A か B が .wm のどの命題にも一致しない(検査できない)
 #   contradiction: .wm の contradicts で結ばれた 2 命題に、文書の命題がそれぞれ一致する(矛盾)
 #   missing_premise: 文書の命題が一致した .wm の命題に requires があり、その先に一致する文書の命題が無い
+#   unstated_assumption: 因果の鎖の根(文書の中で他の命題に支えられていないもの)が、ヒトの署名した .wm につながらない
+#     causes(ので・から)の根 X: 著者は X が成り立つと主張している → X を照合する
+#     implies(ば・たら)の根 X: X は条件で、主張していない → つながり「X ならば Y」を照合する。Y が署名済みの命題に
+#       一致すれば、条件が何であれ Y は成り立つので指摘しない
+#     署名の無い .wm(AI が提案した常識など)にだけつながれば弱い指摘(score = 1 − 確信度 × 一致度)、どこにもつながらなければ 1
+# .wm はカンマ区切りで複数与えられる。命題の id は全体で一意。meta の signed_by が null の .wm の命題は「署名なし」
 import json
 import re
 import sys
@@ -143,9 +149,12 @@ def embed_sim(a, b):
         EMBEDDER = Embedder()
     if "tree" in a and "tree" in b and polarity(a["tree"]) != polarity(b["tree"]):
         return 0.0
-    def sentence(p):
-        return surface(ptree(p["tree"])) if "tree" in p else p["text"]
-    return EMBEDDER.sim(sentence(a), sentence(b))
+    return EMBEDDER.sim(sentence_of(a), sentence_of(b))
+
+
+def sentence_of(p):
+    """人が読む文。指示語は指示先に置き換える。"""
+    return surface(ptree(p["tree"])) if "tree" in p else p["text"]
 
 
 def prop_sim(a, b, matcher):
@@ -239,14 +248,50 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
                 issue("missing_premise", d, f"{r['from']}->{r['to']}", p["conf"] * s,
                       f"「{p['text']}」には前提「{need['text']}」が要るが、文書に無い{why(d)}")
 
+    signed = {k: w for k, w in wm_props.items() if w["signed"]}
+    unsigned = {k: w for k, w in wm_props.items() if not w["signed"]}
+    supported = {r["to"] for r in doc_rels if r["type"] in STRENGTH}
+    seen = set()
+    for r in doc_rels:
+        if r["type"] not in STRENGTH or r["from"] in supported:
+            continue
+        x, y = doc_props[r["from"]], doc_props[r["to"]]
+        if r["type"] == "implies":
+            if best_match(y, signed, threshold, matcher, isas)[0] is not None:
+                continue
+            unit = {"id": f"{x['id']}->{y['id']}", "conf": 1.0,
+                    "text": f"{sentence_of(x)}ならば{sentence_of(y)}"}
+            label_text = f"「{x['text']}」ならば「{y['text']}」"
+        else:
+            if x["id"] in seen:
+                continue
+            unit, label_text = x, f"「{x['text']}」"
+        seen.add(unit["id"])
+        if best_match(unit, signed, threshold, matcher, isas)[0] is not None:
+            continue
+        w, s, _ = best_match(unit, unsigned, threshold, matcher, isas)
+        if w is not None:
+            issue("unstated_assumption", unit["id"], w["id"], 1 - w["conf"] * s,
+                  f"{label_text} は署名済みの前提につながらない。署名の無い {w['id']}「{w['text']}」（一致度 {s:.2f}）にだけつながる")
+        else:
+            issue("unstated_assumption", unit["id"], "", 1.0,
+                  f"{label_text} はどの .wm にもつながらない（前提以外の仮定）")
+
     unmatched = [d for d, (w, _) in match.items() if w is None]
     return issues, match, unmatched, vias
 
 
 def main():
-    wm_path, threshold, matcher, fmt = sys.argv[1], float(sys.argv[2]), sys.argv[3], sys.argv[4]
+    wm_paths, threshold, matcher, fmt = sys.argv[1].split(","), float(sys.argv[2]), sys.argv[3], sys.argv[4]
     try:
-        _, wm_props, wm_rels = load_file(wm_path)
+        wm_props, wm_rels = {}, []
+        for path in wm_paths:
+            meta, props, rels = load_file(path)
+            for k, w in props.items():
+                if k in wm_props:
+                    raise RecordError(f"{path}: prop id {k} is also in another .wm")
+                wm_props[k] = {**w, "signed": bool(meta and meta.get("signed_by"))}
+            wm_rels.extend(rels)
         _, doc_props, doc_rels = parse_lines(sys.stdin, "stdin")
     except (RecordError, OSError) as ex:
         print(f"llint_document_check: {ex}", file=sys.stderr)

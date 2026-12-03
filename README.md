@@ -44,12 +44,15 @@
    - 語が本文（記号・空白を除く）と一致することを検査する。LLM は本文を切ってまとめるだけで、語を足す・落とす・書き換えることはできない。捨てた語は stderr に出す
    - 段落ごとに渡し、表が検査に通らなければ誤りを添えて 3 回まで試す
 3. [bin/llint_tree_split.sh](bin/llint_tree_split.sh) `<connectives.tsv>`: S 式を命題と関係に分ける（決定的）。表に無い接続表現は警告する
-4. [bin/llint_proposition_edit.sh](bin/llint_proposition_edit.sh): 候補を端末で 1 件ずつ採用・棄却・修正し、確定分だけを出す（人間）
+4. [bin/llint_commonsense_propose.sh](bin/llint_commonsense_propose.sh) `<model> <conf>`: 文書を読むときに読み手が補う常識を LLM に挙げさせ、署名の無い .wm にする（AI の提案）
+5. [bin/llint_proposition_edit.sh](bin/llint_proposition_edit.sh): 候補を端末で 1 件ずつ採用・棄却・修正し、確定分だけを出す（人間）
    - 終了コード: 0 = 確定、1 = 中断（出力なし）、2 = 入力の誤り
-5. [bin/llint_document_check.sh](bin/llint_document_check.sh) `<wm> <threshold> <text|w5h1|tree|embed> <tsv|json>`: 文書の命題グラフを .wm と照合する（従来アルゴリズム、LLM なし）
+6. [bin/llint_document_check.sh](bin/llint_document_check.sh) `<wm[,wm...]> <threshold> <text|w5h1|tree|embed> <tsv|json>`: 文書の命題グラフを .wm と照合する（従来アルゴリズム、LLM なし）
    - 一致判定（4 通り）: `text` = 文の文字バイグラムの Jaccard 係数、`w5h1` = 5W1H の欄ごと、`tree` = 木の述語（右端の子）と項を内容語で比べる、`embed` = 文の埋め込みベクトル（手元の多言語 MiniLM。文書を外に送らない）
    - `embed` では、近さは埋め込みで測り（アバウト）、否定・肯定は木の述語から取り出して食い違えば一致させない（厳密）
-   - 指摘: `unsupported_inference`（飛躍）、`unverifiable_inference`（検査できない推論）、`contradiction`（矛盾）、`missing_premise`（足りない前提）
+   - 指摘: `unsupported_inference`（飛躍）、`unverifiable_inference`（検査できない推論）、`contradiction`（矛盾）、`missing_premise`（足りない前提）、`unstated_assumption`（前提以外の仮定: 因果の鎖の根が、ヒトの署名した .wm につながらない）
+   - `unstated_assumption`: causes（ので）の根 X は X を、implies（ば）の根 X は「X ならば Y」を照合する（条件は主張ではないので）。署名の無い .wm にだけつながれば弱い指摘
+   - .wm はカンマ区切りで複数与えられる（例: ヒトの前提と、AI が提案した常識）
    - 置き換え（`tree`・`embed`）: .wm に「X は Y だ」の形の命題があれば、文書の語 X を Y に置き換えた形も一致の候補にする。使った命題を指摘に書く（1 語・1 段のみ）
    - 指摘の確信度 = 命題の確信度 × 一致度（構想 §4.3）
    - 終了コード: 0 = 指摘なし、1 = 指摘あり、2 = 入力・引数の誤り
@@ -77,6 +80,7 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 - [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造と語のまとまり（手書きを新形式に変換。LLM の出力と比べる基準）
 - [examples/consultation_wait.md](examples/consultation_wait.md): note 記事「[いくつかの命題から導く「診察待ち苦痛ゼロ」の仕組み](https://note.com/kisaburo_y/n/n3b5cb4ece2ff)」の Claude の回答部分
 - [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題間の関係は無い）
+- [examples/consultation_wait.commonsense.wm.jsonl](examples/consultation_wait.commonsense.wm.jsonl): 同じ記事を読むときの常識（Sonnet の提案。署名なし）
 - [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す。前の版の出力は git の履歴にある）
 - [examples/ffmpeg_doc_apt.props.jsonl](examples/ffmpeg_doc_apt.props.jsonl): 一致判定の弱点の例（「apt」が「コンテナ」に誤って一致する）
 
@@ -94,4 +98,5 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
    - 照合のため語は書かれた形のまま（「入れれば」→「入れ」＋「れば」）。原形にしないので `tree` の一致が落ちうる。接続表現の欄に内容語が入ることがある（「通知 を 待つ 60分 と」）
    - 表に無い接続表現が多い（と・ことで・によって・からです・以上 等）。どれを表に足すかはヒトの判断
    - `embed` のしきい値 0.6 は ffmpeg の例では良いが、同じ話題の文どうしが 0.6〜0.7 になる文書では誤一致する
-   - 前提だけの .wm（関係なし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「結論が前提から導けるか、前提以外に何を使ったか」を見る規則がまだ無い
+   - 前提だけの .wm（関係なし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「前提以外に何を使ったか」は `unstated_assumption` で見る
+8. `unstated_assumption` の implies 側は「X ならば Y が前提から導けるか」を問うべきだが、埋め込みの近さは話題の近さで、導けるか（含意）ではない。同じ話題の長い文はどれも 0.6〜0.7 で前提に一致し、ほぼ全部「つながる」になる
