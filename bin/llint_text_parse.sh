@@ -1,7 +1,7 @@
 #!/bin/bash
 # 自然言語の文書(stdin)から、命題と関係の候補を LLM(claude -p)で抽出し、JSON Lines で stdout に出す。
 # 出力は候補であって確定ではない。確定は llint_proposition_edit.sh で人間が行う。
-# 関係の型: implies / causes / requires / contradicts / instance_of(llint_records.py を参照)。
+# 関係の型: supports / requires / contradicts / instance_of(llint_records.py を参照)。
 set -euo pipefail
 
 BASENAME="$(basename "$0")"
@@ -31,7 +31,7 @@ fi
 system_prompt='You extract a proposition graph from a document. Output JSON Lines only: one JSON object per line, no code fences, no commentary.
 Record kinds:
 {"kind":"prop","id":"d1","text":"<one atomic proposition, in the language of the document>","conf":<0..1, how surely the document asserts it>,"w5h1":{"who":"...","what":"...","when":"...","where":"...","why":"...","how":"..."}}
-{"kind":"rel","from":"<prop id>","to":"<prop id>","type":"implies|causes|requires|contradicts|instance_of"}
+{"kind":"rel","from":"<prop id>","to":"<prop id>","type":"supports|requires|contradicts|instance_of"}
 Rules:
 - One proposition = one claim, action, or condition. Keep the wording close to the document.
 - ids are d1, d2, ... in order of appearance.

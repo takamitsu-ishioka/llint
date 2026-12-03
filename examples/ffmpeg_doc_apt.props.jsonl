@@ -1,3 +1,3 @@
 {"kind": "prop", "id": "d1", "text": "aptでffmpegを入れる", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "ffmpegを入れる", "how": "aptで"}}
 {"kind": "prop", "id": "d2", "text": "依存関係の問題は起きない", "conf": 1.0, "w5h1": {"what": "依存関係の問題は起きない"}}
-{"kind": "rel", "from": "d1", "to": "d2", "type": "implies"}
+{"kind": "rel", "from": "d1", "to": "d2", "type": "supports"}

@@ -18,15 +18,17 @@
 #   指示語(REF)は指示先に置き換えてから比べる(指示先は LLM が書き、llint_text_tree が本文にあることを検査済み)
 #   照合規則 = 下の 4 つの規則をそのまま適用する(厳密)。一致度は指摘の確信度(score)に掛け合わせる
 # 規則:
-#   unsupported_inference: 文書の implies/causes A→B に対し、.wm 上に対応する implies/causes の経路が無い(飛躍)
+#   unsupported_inference: 文書の supports A→B に対し、.wm 上に対応する supports の経路が無い(飛躍)
 #   unverifiable_inference: 同上で、A か B が .wm のどの命題にも一致しない(検査できない)
 #   contradiction: .wm の contradicts で結ばれた 2 命題に、文書の命題がそれぞれ一致する(矛盾)
 #   missing_premise: 文書の命題が一致した .wm の命題に requires があり、その先に一致する文書の命題が無い
-#   unstated_assumption: 因果の鎖の根(文書の中で他の命題に支えられていないもの)が、ヒトの署名した .wm につながらない
-#     causes(ので・から)の根 X: 著者は X が成り立つと主張している → X を照合する
-#     implies(ば・たら)の根 X: X は条件で、主張していない → つながり「X ならば Y」を照合する。Y が署名済みの命題に
-#       一致すれば、条件が何であれ Y は成り立つので指摘しない
-#     署名の無い .wm(AI が提案した常識など)にだけつながれば弱い指摘(score = 1 − 確信度 × 一致度)、どこにもつながらなければ 1
+#   unstated_assumption: 因果の鎖の根(文書の中で他の命題に支えられていないもの) X → Y が、ヒトの署名した .wm につながらない
+#     X の conf(主張の度合い) を c とする。c = 1 は事実として述べた理由(ので)、c = 0 は純粋な仮定(もし〜ならば)
+#     score = c × gap(X) + (1 − c) × gap(「X ならば Y」)。条件を主張していない分だけ、つながりの方を問う
+#     gap: 署名済みの .wm に一致すれば 0、署名の無い .wm(AI が提案した常識など)にだけ一致すれば 1 − 確信度 × 一致度、
+#       どこにも一致しなければ 1。Y が署名済みの命題に一致すれば、条件が何であれ Y は成り立つので「X ならば Y」の gap は 0
+# 推論の指摘(飛躍・検査できない)の確信度は、つながりの主張の確かさ(1.0)× 一致度。A・B の conf は掛けない
+#   (「X ならば Y」の X は仮定でも、つながりは主張している)
 # .wm はカンマ区切りで複数与えられる。命題の id は全体で一意。meta の signed_by が null の .wm の命題は「署名なし」
 import json
 import re
@@ -35,7 +37,7 @@ import sys
 from llint_records import RecordError, load_file, parse_lines
 from llint_sexpr import children, is_terminal, leaf, parse_one, resolve, surface, to_string, words
 
-STRENGTH = ("implies", "causes")
+STRENGTH = ("supports",)
 
 
 def ptree(src):
@@ -221,7 +223,7 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
             continue
         (wa, sa), (wb, sb) = match[r["from"]], match[r["to"]]
         a, b = doc_props[r["from"]], doc_props[r["to"]]
-        base = a["conf"] * b["conf"]
+        base = 1.0
         if wa is None or wb is None:
             missing = [x["id"] for x, w in ((a, wa), (b, wb)) if w is None]
             issue("unverifiable_inference", f"{a['id']}->{b['id']}", "", base,
@@ -251,31 +253,31 @@ def check(doc_props, doc_rels, wm_props, wm_rels, threshold, matcher):
     signed = {k: w for k, w in wm_props.items() if w["signed"]}
     unsigned = {k: w for k, w in wm_props.items() if not w["signed"]}
     supported = {r["to"] for r in doc_rels if r["type"] in STRENGTH}
-    seen = set()
+
+    def gap(unit):
+        if best_match(unit, signed, threshold, matcher, isas)[0] is not None:
+            return 0.0, "署名済みの前提につながる"
+        w, s, _ = best_match(unit, unsigned, threshold, matcher, isas)
+        if w is not None:
+            return 1 - w["conf"] * s, f"署名の無い {w['id']}「{w['text']}」（一致度 {s:.2f}）にだけつながる"
+        return 1.0, "どの .wm にもつながらない"
+
     for r in doc_rels:
         if r["type"] not in STRENGTH or r["from"] in supported:
             continue
         x, y = doc_props[r["from"]], doc_props[r["to"]]
-        if r["type"] == "implies":
-            if best_match(y, signed, threshold, matcher, isas)[0] is not None:
-                continue
-            unit = {"id": f"{x['id']}->{y['id']}", "conf": 1.0,
-                    "text": f"{sentence_of(x)}ならば{sentence_of(y)}"}
-            label_text = f"「{x['text']}」ならば「{y['text']}」"
+        c = x["conf"]
+        gx, why_x = gap(x)
+        if best_match(y, signed, threshold, matcher, isas)[0] is not None:
+            gc, why_c = 0.0, "Y が署名済みの前提につながる"
         else:
-            if x["id"] in seen:
-                continue
-            unit, label_text = x, f"「{x['text']}」"
-        seen.add(unit["id"])
-        if best_match(unit, signed, threshold, matcher, isas)[0] is not None:
-            continue
-        w, s, _ = best_match(unit, unsigned, threshold, matcher, isas)
-        if w is not None:
-            issue("unstated_assumption", unit["id"], w["id"], 1 - w["conf"] * s,
-                  f"{label_text} は署名済みの前提につながらない。署名の無い {w['id']}「{w['text']}」（一致度 {s:.2f}）にだけつながる")
-        else:
-            issue("unstated_assumption", unit["id"], "", 1.0,
-                  f"{label_text} はどの .wm にもつながらない（前提以外の仮定）")
+            gc, why_c = gap({"id": f"{x['id']}->{y['id']}", "conf": 1.0,
+                             "text": f"{sentence_of(x)}ならば{sentence_of(y)}"})
+        score = c * gx + (1 - c) * gc
+        if score > 0:
+            issue("unstated_assumption", f"{x['id']}->{y['id']}", "", score,
+                  f"根「{x['text']}」（主張の度合い {c:.2f}）: {why_x}。"
+                  f"「{x['text']}」ならば「{y['text']}」（仮定の度合い {1 - c:.2f}）: {why_c}")
 
     unmatched = [d for d, (w, _) in match.items() if w is None]
     return issues, match, unmatched, vias

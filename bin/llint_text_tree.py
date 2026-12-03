@@ -5,11 +5,13 @@
 #   join:               1 行 1 個の (DOC ...) を、文書順に 1 つの (DOC ...) にまとめ、pretty print する
 # 役割の分け方: 判断(語の切り方・語のまとめ方・どの節がどの節に係るか)は LLM、手順(検査・補修・S 式の組み立て)は Python。
 # LLM の行の文法(タブ区切り、1 行 1 節):
-#   <節id> <親の節id か -> <接続表現 か -> <本文>
+#   <節id> <親の節id か -> <接続表現 か -> <主張の度合い> <本文>
 #     親が - なら主節。従属節は、親につなぐ接続表現(れば・ので 等)を書く
+#     主張の度合い(0〜1): 著者がその節を成り立つと主張している度合い。1 = 事実として述べる(ので)、0 = 純粋な仮定(もし〜ならば)。
+#       判断なので LLM が節ごとに決める(接続表現の表で決め打ちしない)。S 式では (CLAUSE (ASSERT ("0.9")) PHRASE SUB ...)
 #     本文は語を空白で区切り、まとまりを ( ) で囲む。例: ((情報 と 自由) の 欠如) に 由来 する
 #     指示語は {本文の語 = 指示先} と書く。例: {これ = 検査} を 先に 片付けて しまえ。S 式では (REF ("これ") (PHRASE ("検査")))
-#   skip - - <語 語 ...>   どの命題にも入れない語(談話標識・分裂文の「〜なのは」等)。捨てたことが stderr に残る
+#   skip - - - <語 語 ...>   どの命題にも入れない語(談話標識・分裂文の「〜なのは」等)。捨てたことが stderr に残る
 # 括弧の数え間違いはスクリプトの仕事: 行ごとに、対応の無い ) は捨て、閉じ忘れは行末で閉じる(補修したことを stderr に出す)
 # 検査(決定的): (1) 全行の語と接続表現の文字の集まりが、段落から記号と空白を除いた文字の集まりに等しい
 #   (2) 各行の本文＋接続表現は、段落の中に順序どおりに現れる。つまり LLM は本文を切ってまとめるだけで、
@@ -98,12 +100,12 @@ def build(para_path, doc_path):
     with open(doc_path, encoding="utf-8") as f:
         doc = IGNORED.sub("", f.read())
     rows = [l for l in sys.stdin.read().splitlines() if l.strip() and not l.startswith("```")]
-    parent, conn, tree, order, got = {}, {}, {}, [], []
+    parent, conn, tree, asserted, order, got = {}, {}, {}, {}, [], []
     for n, line in enumerate(rows, 1):
         cols = line.rstrip().split("\t")
-        if len(cols) != 4:
-            fail(f"line {n}: expected 4 tab-separated columns (id, parent, connective, body): {line!r}")
-        cid, par, c, body = (x.strip() for x in cols)
+        if len(cols) != 5:
+            fail(f"line {n}: expected 5 tab-separated columns (id, parent, connective, assert, body): {line!r}")
+        cid, par, c, deg, body = (x.strip() for x in cols)
         if cid == "skip":
             ws = re.findall(r"[^\s()]+", body)
             got.append("".join(ws))
@@ -111,10 +113,16 @@ def build(para_path, doc_path):
             continue
         if cid in parent or cid == "-":
             fail(f"line {n}: bad or duplicate clause id {cid}")
+        try:
+            degree = float(deg)
+        except ValueError:
+            degree = -1.0
+        if not 0.0 <= degree <= 1.0:
+            fail(f"line {n}: assert must be a number in [0, 1]: {deg!r}")
         t = body_tree(body, n, doc)
         if not children(t):
             fail(f"line {n}: clause {cid} has no words")
-        parent[cid], tree[cid] = (None if par == "-" else par), t
+        parent[cid], tree[cid], asserted[cid] = (None if par == "-" else par), t, deg
         if (par == "-") != (c == "-"):
             fail(f"line {n}: a subordinate clause needs a connective, a main clause none (parent {par}, connective {c})")
         if c != "-":
@@ -143,7 +151,7 @@ def build(para_path, doc_path):
 
     def clause(cid):
         subs = [node("SUB", [leaf(conn[s]), clause(s)]) for s in order if parent[s] == cid]
-        return node("CLAUSE", [tree[cid]] + subs)
+        return node("CLAUSE", [node("ASSERT", [leaf(asserted[cid])]), tree[cid]] + subs)
 
     sys.stdout.write(to_string(node("DOC", [clause(c) for c in order if parent[c] is None])) + "\n")
 

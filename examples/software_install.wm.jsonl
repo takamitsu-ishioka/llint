@@ -8,11 +8,11 @@
 {"kind": "prop", "id": "w7", "text": "依存関係の問題が起きることがある", "conf": 1.0, "w5h1": {"what": "依存関係の問題が起きることがある"}, "tree": "(PHRASE (PHRASE (\"依存関係\") (\"の\") (\"問題\") (\"が\")) (PHRASE (\"起きる\") (\"こと\") (\"が\") (\"ある\")))"}
 {"kind": "prop", "id": "w8", "text": "コンテナでFFmpegを動かす", "conf": 1.0, "w5h1": {"who": "ユーザー", "what": "FFmpegを動かす", "how": "コンテナで"}, "tree": "(PHRASE (PHRASE (\"コンテナ\") (\"で\")) (PHRASE (\"FFmpeg\") (\"を\")) (PHRASE (\"動かす\")))"}
 {"kind": "prop", "id": "w9", "text": "コンテナランタイムがインストールされている", "conf": 1.0, "w5h1": {"what": "コンテナランタイムがインストールされている"}, "tree": "(PHRASE (PHRASE (\"コンテナランタイム\") (\"が\")) (PHRASE (\"インストールされ\") (\"て\") (\"いる\")))"}
-{"kind": "rel", "from": "w2", "to": "w3", "type": "implies"}
-{"kind": "rel", "from": "w3", "to": "w4", "type": "implies"}
+{"kind": "rel", "from": "w2", "to": "w3", "type": "supports"}
+{"kind": "rel", "from": "w3", "to": "w4", "type": "supports"}
 {"kind": "rel", "from": "w5", "to": "w6", "type": "requires"}
-{"kind": "rel", "from": "w5", "to": "w7", "type": "implies"}
+{"kind": "rel", "from": "w5", "to": "w7", "type": "supports"}
 {"kind": "rel", "from": "w7", "to": "w4", "type": "contradicts"}
-{"kind": "rel", "from": "w8", "to": "w4", "type": "implies"}
+{"kind": "rel", "from": "w8", "to": "w4", "type": "supports"}
 {"kind": "rel", "from": "w8", "to": "w9", "type": "requires"}
 {"kind": "prop", "id": "w10", "text": "aptはパッケージマネージャーだ", "conf": 1.0, "w5h1": {"who": "apt", "what": "パッケージマネージャーだ"}, "tree": "(PHRASE (PHRASE (\"apt\") (\"は\")) (PHRASE (\"パッケージマネージャー\") (\"だ\")))"}
