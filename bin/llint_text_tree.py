@@ -1,25 +1,26 @@
 # llint_text_tree.sh の下請け。モードは第 1 引数で選ぶ(どれも stdin → stdout)。
 #   split:              文書を段落に分け、1 行 1 段落の JSON 文字列で出す。見出し(#)・区切り線(---)は主張ではないので捨て、
 #                       強調の ** は外す
-#   build <段落ファイル>: LLM が返した行(下記)を検査・補修し、(DOC ...) の S 式 1 行にする。直せない誤りは stderr に出して終了コード 1
+#   build <段落ファイル> <文書ファイル>: LLM が返した行(下記)を検査・補修し、(DOC ...) の S 式 1 行にする。直せない誤りは stderr に出して終了コード 1
 #   join:               1 行 1 個の (DOC ...) を、文書順に 1 つの (DOC ...) にまとめ、pretty print する
 # 役割の分け方: 判断(語の切り方・語のまとめ方・どの節がどの節に係るか)は LLM、手順(検査・補修・S 式の組み立て)は Python。
 # LLM の行の文法(タブ区切り、1 行 1 節):
 #   <節id> <親の節id か -> <接続表現 か -> <本文>
 #     親が - なら主節。従属節は、親につなぐ接続表現(れば・ので 等)を書く
 #     本文は語を空白で区切り、まとまりを ( ) で囲む。例: ((情報 と 自由) の 欠如) に 由来 する
+#     指示語は {本文の語 = 指示先} と書く。例: {これ = 検査} を 先に 片付けて しまえ。S 式では (REF ("これ") (PHRASE ("検査")))
 #   skip - - <語 語 ...>   どの命題にも入れない語(談話標識・分裂文の「〜なのは」等)。捨てたことが stderr に残る
 # 括弧の数え間違いはスクリプトの仕事: 行ごとに、対応の無い ) は捨て、閉じ忘れは行末で閉じる(補修したことを stderr に出す)
 # 検査(決定的): (1) 全行の語と接続表現の文字の集まりが、段落から記号と空白を除いた文字の集まりに等しい
 #   (2) 各行の本文＋接続表現は、段落の中に順序どおりに現れる。つまり LLM は本文を切ってまとめるだけで、
-#   語を足す・落とす・活用を変えることはできない
+#   語を足す・落とす・活用を変えることはできない。(3) 指示先は文書(段落の外を含む)のどこかに本文として現れる
 import json
 import re
 import sys
 
 from collections import Counter
 
-from llint_sexpr import children, leaf, node, parse_all, pretty, to_string
+from llint_sexpr import children, leaf, node, parse_all, pretty, to_string, words
 
 IGNORED = re.compile(r"[\s、。，．,.「」『』（）()！？!?・：:；;`\"'*\-—…]")
 
@@ -38,12 +39,32 @@ def fail(msg):
     sys.exit(1)
 
 
-def body_tree(body, n):
-    """本文(語と括弧)を PHRASE の木にする。括弧の対応はここで補修する。"""
-    toks = re.findall(r"[()]|[^\s()]+", body)
-    stack, dropped = [[]], 0
-    for t in toks:
-        if t == "(":
+def body_tree(body, n, doc):
+    """本文(語・括弧・指示語 {語 = 指示先})を PHRASE の木にする。括弧の対応はここで補修する。"""
+    toks = re.findall(r"[(){}=]|[^\s(){}=]+", body)
+    stack, dropped, i = [[]], 0, 0
+    while i < len(toks):
+        t = toks[i]
+        i += 1
+        if t == "{":
+            j = i
+            while j < len(toks) and toks[j] != "}":
+                j += 1
+            inner = [x for x in toks[i:j] if x not in "()"]
+            i = j + 1
+            if inner.count("=") != 1:
+                fail(f"line {n}: a reference must be {{words = referent}}: {' '.join(toks[i - 1:j + 1])}")
+            k = inner.index("=")
+            src, ref = inner[:k], inner[k + 1:]
+            if not src or not ref:
+                fail(f"line {n}: empty side in a reference: {' '.join(inner)}")
+            if IGNORED.sub("", "".join(ref)) not in doc:
+                fail(f"line {n}: referent not found in the document: {''.join(ref)!r}")
+            stack[-1].append(node("REF", [leaf(src[0]) if len(src) == 1 else node("PHRASE", map(leaf, src)),
+                                          node("PHRASE", map(leaf, ref))]))
+        elif t in ("}", "="):
+            fail(f"line {n}: stray {t!r} outside a reference {{words = referent}}")
+        elif t == "(":
             stack.append([])
         elif t == ")":
             if len(stack) == 1:
@@ -71,9 +92,11 @@ def is_subsequence(part, whole):
     return all(ch in it for ch in part)
 
 
-def build(para_path):
+def build(para_path, doc_path):
     with open(para_path, encoding="utf-8") as f:
         want = IGNORED.sub("", f.read())
+    with open(doc_path, encoding="utf-8") as f:
+        doc = IGNORED.sub("", f.read())
     rows = [l for l in sys.stdin.read().splitlines() if l.strip() and not l.startswith("```")]
     parent, conn, tree, order, got = {}, {}, {}, [], []
     for n, line in enumerate(rows, 1):
@@ -88,7 +111,7 @@ def build(para_path):
             continue
         if cid in parent or cid == "-":
             fail(f"line {n}: bad or duplicate clause id {cid}")
-        t = body_tree(body, n)
+        t = body_tree(body, n, doc)
         if not children(t):
             fail(f"line {n}: clause {cid} has no words")
         parent[cid], tree[cid] = (None if par == "-" else par), t
@@ -97,7 +120,7 @@ def build(para_path):
         if c != "-":
             conn[cid] = c
         order.append(cid)
-        text = IGNORED.sub("", "".join(re.findall(r"[^\s()]+", body)) + (c if c != "-" else ""))
+        text = IGNORED.sub("", "".join(words(t)) + (c if c != "-" else ""))
         if not is_subsequence(text, want):
             fail(f"line {n}: words not found in this order in the paragraph: {text[:30]!r}")
         got.append(text)
@@ -134,6 +157,6 @@ def join():
 
 
 if sys.argv[1] == "build":
-    build(sys.argv[2])
+    build(sys.argv[2], sys.argv[3])
 else:
     {"split": split, "join": join}[sys.argv[1]]()

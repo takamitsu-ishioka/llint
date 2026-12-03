@@ -3,7 +3,7 @@
 # 判断(語の切り方・語のまとめ方・節の係り先)は LLM(claude -p)が 1 行 1 節で答え、
 # 手順(検査・括弧の補修・S 式の組み立て・pretty print)は Python が決定的に行う。
 # 括弧の数え間違いは行ごとにスクリプトが直す。本文と食い違うなど直せない誤りは、誤りを添えて 3 回まで試す。
-# 段落ごとに LLM に渡す。見出し・区切り線は捨てる。命題への分割と関係の型の決定は llint_tree_split.sh が行う。
+# 段落ごとに LLM に渡す(前の段落は指示語の文脈として添える)。指示語の指示先は LLM が書き、本文にあることを Python が検査する。見出し・区切り線は捨てる。命題への分割と関係の型の決定は llint_tree_split.sh が行う。
 set -euo pipefail
 
 BASENAME="$(basename "$0")"
@@ -36,6 +36,7 @@ ID<TAB>PARENT<TAB>CONNECTIVE<TAB>BODY
 - ID: c1, c2, ... PARENT: the ID of the clause this one is subordinate to, or - for a main clause
 - CONNECTIVE: the word that links a subordinate clause to its parent, as written (e.g. れば, ば, ので, ため, には, 場合, と, によって); - for a main clause
 - BODY: the words of the clause separated by spaces. Group words that belong together with ( ). Nest groups to show what modifies what: 「情報と自由の欠如」 meaning the lack of both is ((情報 と 自由) の 欠如)
+- A demonstrative or pronoun (これ, それ, この非対称性, ...) is written {WORDS = REFERENT}: WORDS as written, REFERENT the words it refers to, copied from the text (the preceding text included). Example: {これ = 検査} を 先に 片付けて しまえ
 - A line "skip<TAB>-<TAB>-<TAB>WORDS" holds words that belong to no claim (discourse markers, the 「〜なのは」 of a cleft sentence)
 Rules:
 - Cut the text; do not rewrite it. Every word of the text appears exactly once in a BODY, CONNECTIVE or skip line, in the inflected form as written (入れれば -> 入れ + connective れば). Punctuation may be left out.
@@ -55,6 +56,9 @@ if [ "$total" -eq 0 ]; then
   echo "$(now) $BASENAME: the document has no paragraphs. Next: check the input." >&2
   exit 1
 fi
+# 指示先の検査に使う文書全体(段落の外を指すこともある)。LLM には前の段落を文脈として渡す
+python3 -c 'import json,sys; print("\n".join(json.loads(l) for l in sys.stdin))' < "$tmp_dir/paras.jsonl" > "$tmp_dir/doc.txt"
+: > "$tmp_dir/prev.txt"
 # 段落ごとに LLM に渡す(出力が長いと誤りの箇所が増え、やり直しの単位も大きくなる)
 n=0
 while IFS= read -r para_json; do
@@ -62,7 +66,12 @@ while IFS= read -r para_json; do
   para="$(printf '%s' "$para_json" | python3 -c 'import json,sys; print(json.loads(sys.stdin.read()))')"
   ok=""
   printf '%s\n' "$para" > "$tmp_dir/para.txt"
-  prompt="$para"
+  task="Preceding text (context for references only; write no lines for it):
+$(cat "$tmp_dir/prev.txt")
+
+Text to parse:
+$para"
+  prompt="$task"
   for try in 1 2 3; do
     echo "$(now) $n/$total try $try: asking claude ($model) to read clause structure and word grouping..." >&2
     # --safe-mode: 呼び出し元ディレクトリの CLAUDE.md などを読み込ませない(translate.sh と同じ理由)
@@ -71,13 +80,13 @@ while IFS= read -r para_json; do
       exit 1
     fi
     # 検査・括弧の補修・S 式の組み立ては Python(決定的)。直せない誤りは次の試行で LLM に見せる
-    if printf '%s\n' "$out" | PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/llint_text_tree.py" build "$tmp_dir/para.txt" >> "$tmp_dir/docs.sexpr" 2> "$tmp_dir/err.txt"; then
+    if printf '%s\n' "$out" | PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/llint_text_tree.py" build "$tmp_dir/para.txt" "$tmp_dir/doc.txt" >> "$tmp_dir/docs.sexpr" 2> "$tmp_dir/err.txt"; then
       cat "$tmp_dir/err.txt" >&2
       ok=1
       break
     fi
     cat "$tmp_dir/err.txt" >&2
-    prompt="$para
+    prompt="$task
 
 Your previous answer was rejected: $(cat "$tmp_dir/err.txt")
 Previous answer:
@@ -87,6 +96,7 @@ $out"
     echo "$(now) $BASENAME: paragraph $n/$total failed 3 times. Next: rerun, or shorten the paragraph." >&2
     exit 1
   fi
+  printf '%s\n' "$para" >> "$tmp_dir/prev.txt"
 done < "$tmp_dir/paras.jsonl"
 PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/llint_text_tree.py" join < "$tmp_dir/docs.sexpr"
 echo "$(now) $BASENAME: done ($total paragraph(s)). Next: pipe into bin/llint_tree_split.sh connectives.tsv" >&2

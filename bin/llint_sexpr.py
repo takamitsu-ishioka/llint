@@ -5,6 +5,8 @@
 #   - CAR が文字列なら終端ノード: ("データ")
 #   例: 「データの量と質」 = (PHRASE ("データ") ("の") (PHRASE ("量") ("と") ("質")))
 # 品詞のラベルは持たない。構造(どの語をまとめるか)は入れ子で表す。
+# 指示語: (REF 本文の語 指示先) 例: (REF ("これ") (PHRASE ("検査")))。表層(words・surface)は本文の語、
+#   resolve() は指示先に置き換えた木を返す(一致判定で使う)
 # 日本語は主要部後置なので、句の主要部は最後の子とみなす。
 # pretty() は 1 子 1 行・閉じ括弧も 1 行で書く(構造を目で追えるように)。
 import re
@@ -103,8 +105,21 @@ def pretty(t, indent=0):
 
 
 def words(t):
-    """木の語を左から並べる。"""
-    return [t[0]] if is_terminal(t) else [w for c in children(t) for w in words(c)]
+    """木の語(本文の語)を左から並べる。REF は本文の語だけを数える。"""
+    if is_terminal(t):
+        return [t[0]]
+    if label(t) == "REF":
+        return words(children(t)[0])
+    return [w for c in children(t) for w in words(c)]
+
+
+def resolve(t):
+    """REF を指示先に置き換えた木。"""
+    if is_terminal(t):
+        return t
+    if label(t) == "REF":
+        return resolve(children(t)[1])
+    return [t[0]] + [resolve(c) for c in children(t)]
 
 
 def surface(t):

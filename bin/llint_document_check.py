@@ -15,6 +15,7 @@
 #   置き換え(tree・embed のとき): .wm に「X は Y だ」の形の命題(主語 1 つ + 「だ/である/です」で終わる述語)があれば、
 #     文書の命題の木の語 X を Y に置き換えた木も一致の候補にする。一致度には置き換えに使った命題の確信度を掛け、
 #     どの命題で置き換えたか(via)を指摘に残す。X は 1 語のみ、置き換えは 1 段のみ(連鎖しない)
+#   指示語(REF)は指示先に置き換えてから比べる(指示先は LLM が書き、llint_text_tree が本文にあることを検査済み)
 #   照合規則 = 下の 4 つの規則をそのまま適用する(厳密)。一致度は指摘の確信度(score)に掛け合わせる
 # 規則:
 #   unsupported_inference: 文書の implies/causes A→B に対し、.wm 上に対応する implies/causes の経路が無い(飛躍)
@@ -26,9 +27,14 @@ import re
 import sys
 
 from llint_records import RecordError, load_file, parse_lines
-from llint_sexpr import children, is_terminal, leaf, parse_one, surface, to_string, words
+from llint_sexpr import children, is_terminal, leaf, parse_one, resolve, surface, to_string, words
 
 STRENGTH = ("implies", "causes")
+
+
+def ptree(src):
+    """命題の木を読み、指示語(REF)を指示先に置き換える。一致判定は指示先で行う。"""
+    return resolve(parse_one(src))
 
 
 def bigrams(text):
@@ -63,7 +69,7 @@ def args_sim(xs, ys):
 
 
 def tree_sim(a, b):
-    (pa, xa), (pb, xb) = split_clause(parse_one(a)), split_clause(parse_one(b))
+    (pa, xa), (pb, xb) = split_clause(ptree(a)), split_clause(ptree(b))
     ps = sim(content(pa), content(pb))
     xs = args_sim(xa, xb)
     return ps if xs is None else 0.6 * ps + 0.4 * xs
@@ -78,7 +84,7 @@ def isa_props(wm_props):
     for w in wm_props.values():
         if "tree" not in w:
             continue
-        kids = children(parse_one(w["tree"]))
+        kids = children(ptree(w["tree"]))
         if len(kids) != 2:
             continue
         subj, pred = kids
@@ -112,7 +118,7 @@ def variants(prop, isas):
     yield prop, 1.0, None
     if "tree" not in prop:
         return
-    t = parse_one(prop["tree"])
+    t = ptree(prop["tree"])
     for x, ys, w in isas:
         nt = substitute(t, x, ys)
         if nt is not None:
@@ -125,7 +131,7 @@ EMBEDDER = None
 
 def polarity(t):
     """述語(節の木の右端の子)に含まれる否定の数の偶奇。True = 否定。"""
-    pred, _ = split_clause(parse_one(t))
+    pred, _ = split_clause(ptree(t))
     pw = words(pred)
     return sum(1 for w in pw if w.endswith(NEGATIONS)) % 2 == 1
 
@@ -138,7 +144,7 @@ def embed_sim(a, b):
     if "tree" in a and "tree" in b and polarity(a["tree"]) != polarity(b["tree"]):
         return 0.0
     def sentence(p):
-        return surface(parse_one(p["tree"])) if "tree" in p else p["text"]
+        return surface(ptree(p["tree"])) if "tree" in p else p["text"]
     return EMBEDDER.sim(sentence(a), sentence(b))
 
 
