@@ -126,6 +126,12 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
   | bin/llint_document_check.sh examples/software_install.wm.jsonl 0.6 embed tsv
 ```
 
+8. [bin/llint_sexpr_canon.sh](bin/llint_sexpr_canon.sh): S 式を読み、C++ の芯（[src/](src/)）のセルから同じ整形で書き戻す。stderr に、共有で節約したセルの数を出す
+   - C++ の芯への移行の最初の一歩（2026-12-12、ヒトの決定）。.wm の SSoT を JSON Lines から S 式にする。プロパティを使わず、意味は位置で決める
+   - ハッシュコンシング: 同じ CAR と CDR を持つセルは 1 つしか作らない。同じ中身なら同じポインタで、共有構造は CDR の共有そのもの。ファイルには印を書かない
+   - 確かめ方（DJC）: `examples/*.sexpr` で、Python の `llint_sexpr.py` の `pretty` と出力が 1 バイトも違わないこと
+   - ビルドは `make`（`initialize.sh` が呼ぶ）。生成物は `_build/`
+
 ## 4. データ形式
 
 JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_records.py)。  
