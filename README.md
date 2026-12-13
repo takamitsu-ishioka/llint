@@ -146,9 +146,31 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
   - supports は因果（ので）と論理的帰結（ならば）を区別しない。両者は矢印の時間軸に対する角度の違いにすぎず、現実に 90°（時間を含まない純粋な論理）の例はほぼ無い
   - 条件か主張かは、根の命題の `conf`（主張の度合い、0〜1）で表す。度合いは判断なので LLM が節ごとに決める（接続表現の表で決め打ちしない）
 
+### 4.1 S 式の .wm（移行中。2026-12-13 のヒトの決定）
+
+JSON Lines から S 式へ移す。見本は [examples/software_install.wm](examples/software_install.wm)（`software_install.wm.jsonl` を機械的に移したもの）。移行が終わるまで JSON Lines も残す。  
+
+- 形: `(WM ("名前") ("提案者") (DOC 子 ...))`。名前・提案者は位置で表す（`NAME`・`BY` のような型は付けない）。署名の書き方は未決  
+- 命題: `(PROP (ASSERT ("度合い")) 語のまとまりの木)`。度合いは文字列（`("1")`・`("0.8")`）。原子はシンボルと文字列の 2 種類のまま  
+- 関係: `(IF 前提 結論)`（意味は「支える」）・`AND`・`OR`・`NOT`・`XOR`。関係もノードで、線にはラベルもプロパティも持たせない  
+  - supports: `(IF A B)`  
+  - requires（A には B が要る）: `(IF (NOT B) (NOT A))`  
+  - contradicts: `(IF A (NOT B))`  
+- id は書かない。同じ命題は同じ文を繰り返し書き、読み込むときのハッシュコンシングで 1 つのセルになる  
+- 文言のわずかな違いで別の命題になる。同じ命題と見なすかは別の工程で決める（LLM が候補を出し、ヒトが判断する。未実装）  
+
+芯への命令（GUI・CLI・AI が同じ入口を使う。未実装の案）:  
+
+- 1 行に 1 つの S 式を送り、1 つの S 式で答える。例: `(LINK IF ("n5") ("n7"))` → `(OK ("n13"))`、誤りは `(ERROR ("..."))`  
+- 命令の案: `LOAD`・`SHOW`・`ADD`・`LINK`・`REPLACE`・`REMOVE`・`SAVE`  
+- ハンドル（`n1` など）はその会話の間だけ有効で、ファイルには書かない（ファイル記述子と同じ扱い）  
+- 配置（GUI で並べた位置）は意味ではないので芯は持たない。GUI が別ファイルに置く（案）  
+- GUI は WSLg の窓（Tk）で動かし、WSL のファイルを直接読み書きする（案）  
+
 ## 5. 例
 
 - [examples/software_install.wm.jsonl](examples/software_install.wm.jsonl): ソフトウェアの導入手順の小さな世界モデル（AI が起こした。署名なし）
+- [examples/software_install.wm](examples/software_install.wm): 同じものを S 式の .wm に移した見本。同じ命題の繰り返しが共有になり、セル 439 個分が 216 個になる
 - [examples/ffmpeg_doc.md](examples/ffmpeg_doc.md): 飛躍を含む文書
 - [examples/ffmpeg_doc.props.jsonl](examples/ffmpeg_doc.props.jsonl): その命題グラフ（手書き）。飛躍と足りない前提が見つかる
 - [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造と語のまとまり（手書きを新形式に変換。LLM の出力と比べる基準）
