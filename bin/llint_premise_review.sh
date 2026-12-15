@@ -50,12 +50,22 @@ questions() {  # 認めた前提があれば足して問いを作り、まだ通
   fi
   "$SCRIPT_DIR/llint_derivation_questions.sh" "$wms" doc < "$w/doc.jsonl" | "$SCRIPT_DIR/llint_premise_open.sh" "$w/passed.txt" drop
 }
-passed() { "$SCRIPT_DIR/llint_premise_open.sh" "$1.b" pass < "$1.a" >> "$w/passed.txt"; }
+judge() {  # $1 = 問いのファイル。2 つとも「導ける」なら通す。割れたら 1 度だけ問い直し、それでも割れたら split.txt に残す
+  ask_both "$1"
+  "$SCRIPT_DIR/llint_premise_open.sh" "$1.b" pass < "$1.a" >> "$w/passed.txt"
+  "$SCRIPT_DIR/llint_premise_open.sh" "$1.b" split < "$1.a" > "$w/again"
+  : > "$w/split.txt"
+  [ -s "$w/again" ] || return 0
+  echo "$BASENAME: the two models disagree on $(wc -l < "$w/again") inference(s); asking both once more" >&2
+  ask_both "$w/again"
+  "$SCRIPT_DIR/llint_premise_open.sh" "$w/again.b" pass < "$w/again.a" >> "$w/passed.txt"
+  "$SCRIPT_DIR/llint_premise_open.sh" "$w/again.b" split < "$w/again.a" \
+    | python3 -c 'import json, sys; [print(json.loads(l)["id"]) for l in sys.stdin]' > "$w/split.txt"
+}
 
 : > "$w/passed.txt"
 questions > "$w/q"
-ask_both "$w/q"
-passed "$w/q"
+judge "$w/q"
 "$SCRIPT_DIR/llint_premise_candidates.sh" < "$w/q.a" > "$w/ca"
 "$SCRIPT_DIR/llint_premise_candidates.sh" < "$w/q.b" > "$w/cb"
 # 提案したのとは別のモデルに、ふるいの問いを答えさせる
@@ -66,12 +76,12 @@ if [ -s "$w/cb" ]; then ask "$a" "$w/cb" "$w/cb.a" || exit 2; cat "$w/cb.a" >> "
 while true; do
   rc=0
   "$SCRIPT_DIR/llint_premise_open.sh" "$w/passed.txt" drop < "$w/screened" \
+    | "$SCRIPT_DIR/llint_premise_open.sh" "$w/split.txt" mark \
     | "$SCRIPT_DIR/llint_premise_confirm.sh" "$log" "$signer" "$session" "$a" || rc=$?
   [ "$rc" -eq 3 ] || break
   questions > "$w/q"
   [ -s "$w/q" ] || { rc=0; break; }
-  ask_both "$w/q"
-  passed "$w/q"
+  judge "$w/q"
 done
 echo "$BASENAME: $(wc -l < "$w/passed.txt") inference(s) now follow from the premises. Next: $SCRIPT_DIR/llint_premise_wm.sh <name> $signer < $log" >&2
 exit "$rc"

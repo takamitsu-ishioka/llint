@@ -28,7 +28,7 @@ decided = {(e["x"], e["y"], e["proposed"]) for e in log if e["decision"] != "def
 useless = [c for c in cands.values() if c.get("with") is False]
 unchecked = [c for c in cands.values() if "with" not in c]
 todo = [c for c in cands.values() if c.get("with") and (c["x"], c["y"], c["premise"]) not in decided]
-todo.sort(key=lambda c: bool(c.get("alone")))  # 言い換えの疑いは後ろへ
+todo.sort(key=lambda c: bool(c.get("alone")))  # この文だけで導けるものは後ろへ
 print(f"llint_premise_confirm: {len(todo)} to ask, {len(useless)} hidden (adding the premise does not make the conclusion follow), {len(unchecked)} not checked (no valid answer)", file=sys.stderr)
 if not todo:
     sys.exit(0)
@@ -93,7 +93,11 @@ try:
         say(f"\n[{n}/{len(todo)}] {c['x']}\n   → {c['y']}\n"
             f"  いまの前提だけでは導けません。次を認めれば導けます（提案: {c['proposer']}）:\n\n    {c['premise']}\n\n")
         if c.get("alone"):
-            say("  注意: あなたの前提を使わず、この文だけで導けます。推論の言い換えかもしれません。\n")
+            say("  注意: 元の前提を使わず、この文だけで導けます。推論を言い直しただけなら、認めると結論を前提に入れることになります。\n")
+        elif "alone" not in c:
+            say("  注意: この文だけで導けてしまうか（推論の言い直しでないか）は、確かめられませんでした。\n")
+        if c.get("split"):
+            say("  注意: いまの前提で導けるかは、LLM 2 つの答えが割れています。この前提は要らないかもしれません。\n")
         while True:
             k = ask("a=認める  e=直して認める  r=認めない  s=保留  q=中断 > ")
             if k in ("a", "e"):
