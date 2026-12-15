@@ -71,14 +71,13 @@ def describe(h, nodes):
 
 def main():
     try:
-        name, by, roots, nodes = read_graph(sys.stdin.read())
+        name, by, signed_by, roots, nodes = read_graph(sys.stdin.read())
         props, graphs, warnings = convert(name, roots, nodes)
     except (SexprError, ValueError, SystemExit) as ex:  # read_graph は芯の誤りを SystemExit で知らせる
         print(f"llint_wm_records: {ex}", file=sys.stderr)
         print("Next: check the .wm file, then rerun.", file=sys.stderr)
         sys.exit(2)
-    # 署名の書き方は S 式ではまだ決まっていないので、署名なしとして出す
-    print(json.dumps({"kind": "meta", "name": name, "proposed_by": by, "signed_by": None}, ensure_ascii=False))
+    print(json.dumps({"kind": "meta", "name": name, "proposed_by": by, "signed_by": signed_by or None}, ensure_ascii=False))
     for p in props.values():
         print(json.dumps({"kind": "prop", **p}, ensure_ascii=False))
     for g in graphs.values():

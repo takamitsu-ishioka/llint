@@ -1,6 +1,6 @@
 #!/bin/bash
 # 芯の (GRAPH ...)(stdin。llint_wm_serve.sh の SHOW の答え)を、検査器が読む JSON Lines の .wm に直して stdout に出す。
-# 検査器に無い形(OR・XOR など)は落とし、stderr に警告する。署名は S 式の書き方が未決なので、署名なしで出す。
+# 検査器に無い形(OR・XOR など)は落とし、stderr に警告する。
 # .wm ファイルから検査まで通すときは llint_wm_check.sh を使う。
 # exit code: 0 = 変換した、2 = 入力・引数の誤り。
 set -euo pipefail

@@ -11,7 +11,7 @@ def read_graph(src):
     if label(g) != "GRAPH":
         raise SystemExit(f"llint_wm_graph: expected (GRAPH ...), got ({label(g)} ...)")
     k = children(g)
-    name, by, roots, items = k[0][0], k[1][0], [r[0] for r in children(k[2])], k[3:]
+    name, by, signed_by, roots, items = k[0][0], k[1][0], k[2][0], [r[0] for r in children(k[3])], k[4:]
     nodes = {}
     for it in items:
         kind, kids = label(it), children(it)
@@ -20,7 +20,7 @@ def read_graph(src):
             nodes[h] = {"kind": "PROP", "degree": kids[1][0], "text": surface(kids[2]), "tree": kids[2], "kids": []}
         else:
             nodes[h] = {"kind": kind, "kids": [c[0] for c in kids[1:]]}
-    return name, by, roots, nodes
+    return name, by, signed_by, roots, nodes
 
 
 def expand(roots, nodes):

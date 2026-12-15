@@ -21,7 +21,7 @@ def text_of(t):
 
 class Core:
     def __init__(self):
-        self.wm = None  # (名前, 提案者, DOC の子のリスト)
+        self.wm = None  # (名前, 提案者, 署名者, DOC の子のリスト)。署名者が空文字列なら未署名
 
     def load(self, path):
         try:
@@ -32,12 +32,13 @@ class Core:
         if len(trees) != 1 or label(trees[0]) != "WM":
             raise WmError("a .wm file holds exactly one (WM ...) tree")
         kids = children(trees[0])
-        if len(kids) != 3 or label(kids[2]) != "DOC":
-            raise WmError("expected (WM (\"name\") (\"proposed_by\") (DOC ...))")
-        roots = children(kids[2])
+        if len(kids) != 4 or label(kids[3]) != "DOC":
+            raise WmError("expected (WM (\"name\") (\"proposed_by\") (\"signed_by\") (DOC ...)); "
+                          "write (\"\") for signed_by if no human has signed it")
+        roots = children(kids[3])
         for r in roots:
             self.check(r)
-        self.wm = (text_of(kids[0]), text_of(kids[1]), roots)
+        self.wm = (text_of(kids[0]), text_of(kids[1]), text_of(kids[2]).strip(), roots)
         return node("OK", [leaf(self.wm[0]), leaf(str(len(roots)))])
 
     def check(self, t):
@@ -76,8 +77,8 @@ class Core:
                 items.append(node(label(t), [leaf(h)] + [leaf(x) for x in kids]))
             return h
 
-        roots = [visit(r) for r in self.wm[2]]
-        return node("GRAPH", [leaf(self.wm[0]), leaf(self.wm[1]), node("ROOTS", [leaf(r) for r in roots])] + items)
+        roots = [visit(r) for r in self.wm[3]]
+        return node("GRAPH", [leaf(self.wm[0]), leaf(self.wm[1]), leaf(self.wm[2]), node("ROOTS", [leaf(r) for r in roots])] + items)
 
 
 def handle_line(core, line):

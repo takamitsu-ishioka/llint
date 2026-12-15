@@ -133,7 +133,7 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
    - ハッシュコンシング: 同じ CAR と CDR を持つセルは 1 つしか作らない。同じ中身なら同じポインタで、共有構造は CDR の共有そのもの。ファイルには印を書かない
    - 確かめ方（DJC）: `examples/*.sexpr` で、Python の `llint_sexpr.py` の `pretty` と出力が 1 バイトも違わないこと
 9. [bin/llint_wm_serve.sh](bin/llint_wm_serve.sh): 芯の試作（Python。あとで C++ に移す）。命令を 1 行 1 つの S 式で stdin から受け、答えを 1 行 1 つの S 式で stdout に返す。GUI・CLI・AI が同じ入口を使う  
-   - 今ある命令: `(LOAD ("path"))` → `(OK ("名前") ("根の数"))`、`(SHOW)` → `(GRAPH ("名前") ("提案者") (ROOTS ("n1") ...) (PROP ("n1") ("度合い") 木) (IF ("n3") ("n1") ("n2")) ...)`  
+   - 今ある命令: `(LOAD ("path"))` → `(OK ("名前") ("根の数"))`、`(SHOW)` → `(GRAPH ("名前") ("提案者") ("署名者") (ROOTS ("n1") ...) (PROP ("n1") ("度合い") 木) (IF ("n3") ("n1") ("n2")) ...)`  
    - 誤りは `(ERROR ("..."))` を返して続ける。ハンドルはこのプロセスの間だけ有効で、同じ中身のノードは同じハンドルになる  
 10. [bin/llint_wm_explore.sh](bin/llint_wm_explore.sh): 命題グラフを見るだけの GUI（Tk。WSLg で Windows の画面に窓を出す）。stdin から `(GRAPH ...)` を受けて描く  
     - 左のペイン: 命題の木を縦に並べる（エクスプローラーの左ペイン）。◆ は木の中の 2 か所以上に出るノード  
@@ -145,7 +145,7 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
    - ビルドは `make`（`initialize.sh` が呼ぶ）。生成物は `_build/`
 12. [bin/llint_wm_records.sh](bin/llint_wm_records.sh): 芯の `(GRAPH ...)` を、検査器（6）が読む JSON Lines の .wm に直す（決定的）。移行中のつなぎの部品  
     - `(IF (NOT B) (NOT A))` は requires、`(IF A (NOT B))` は contradicts に戻す。検査器に無い形（`OR`・`XOR`・それ以外の `NOT`）は関係ごと落とし、stderr に警告する  
-    - id は `名前:ハンドル`（例 `software_install:n6`）。署名は S 式の書き方が未決なので、すべて署名なしになる  
+    - id は `名前:ハンドル`（例 `software_install:n6`）  
 13. [bin/llint_wm_check.sh](bin/llint_wm_check.sh) `<wm[,wm...]> <threshold> <text|tree|embed> <tsv|json>`: 文書を S 式の .wm と照合する。9・12・6 をつなぐだけの手順  
     - 例: `bin/llint_wm_check.sh examples/software_install.wm 0.6 embed tsv < examples/ffmpeg_doc.props.jsonl`  
 14. [bin/llint_check_compare.sh](bin/llint_check_compare.sh) `<wm.jsonl> <wm> <threshold> <text|tree|embed>`: 同じ文書を新旧 2 形式の .wm で検査し、食い違いだけを出す（DJC）。検査器を C++ に移すときの基準にもなる  
@@ -168,7 +168,8 @@ JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_r
 
 JSON Lines から S 式へ移す。見本は [examples/software_install.wm](examples/software_install.wm)（`software_install.wm.jsonl` を機械的に移したもの）。移行が終わるまで JSON Lines も残す。  
 
-- 形: `(WM ("名前") ("提案者") (DOC 子 ...))`。名前・提案者は位置で表す（`NAME`・`BY` のような型は付けない）。署名の書き方は未決  
+- 形: `(WM ("名前") ("提案者") ("署名者") (DOC 子 ...))`。名前・提案者・署名者は位置で表す（`NAME`・`BY` のような型は付けない）  
+- 署名: ファイル全体に 1 つ（2026-12-16 のヒトの決定）。未署名は `("")`。一部だけを認めるときはファイルを分ける。命題ごとの署名は、同じ命題が署名の有無で別のセルになり共有が崩れるので棄却。署名を書くのはヒトだけ  
 - 命題: `(PROP (ASSERT ("度合い")) 語のまとまりの木)`。度合いは文字列（`("1")`・`("0.8")`）。原子はシンボルと文字列の 2 種類のまま  
 - 関係: `(IF 前提 結論)`（意味は「支える」）・`AND`・`OR`・`NOT`・`XOR`。関係もノードで、線にはラベルもプロパティも持たせない  
   - supports: `(IF A B)`  
@@ -195,6 +196,7 @@ JSON Lines から S 式へ移す。見本は [examples/software_install.wm](exam
 - [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造と語のまとまり（手書きを新形式に変換。LLM の出力と比べる基準）
 - [examples/consultation_wait.md](examples/consultation_wait.md): note 記事「[いくつかの命題から導く「診察待ち苦痛ゼロ」の仕組み](https://note.com/kisaburo_y/n/n3b5cb4ece2ff)」の Claude の回答部分
 - [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題グラフは無い）
+- [examples/consultation_wait.wm](examples/consultation_wait.wm): 同じものを S 式の .wm に移したもの（ヒトの署名も引き継いだ）
 - [examples/consultation_wait.commonsense.wm.jsonl](examples/consultation_wait.commonsense.wm.jsonl): 同じ記事を読むときの常識（Sonnet の提案。署名なし）
 - [examples/consultation_wait.sonnet.sexpr](examples/consultation_wait.sonnet.sexpr): その回答を Sonnet で S 式にした記録（LLM の出力は毎回変わるので、比べるために残す。前の版の出力は git の履歴にある）
 - [examples/ffmpeg_doc_apt.props.jsonl](examples/ffmpeg_doc_apt.props.jsonl): 一致判定の弱点の例（「apt」が「コンテナ」に誤って一致する）

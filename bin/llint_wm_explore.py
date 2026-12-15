@@ -23,8 +23,8 @@ SHADES = ["#ffffff", "#f6f8fc", "#eef2f9", "#e6ecf6", "#dfe7f3"]
 
 
 class Explorer:
-    def __init__(self, root, name, by, roots, nodes):
-        self.nodes, self.name, self.by = nodes, name, by
+    def __init__(self, root, name, by, signed_by, roots, nodes):
+        self.nodes, self.name, self.by, self.signed_by = nodes, name, by, signed_by or "なし"
         self.occ = expand(roots, nodes)
         self.by_id = {o["id"]: o for o in self.occ}
         self.parent = {k: o["id"] for o in self.occ for k in o["kids"]}
@@ -69,7 +69,7 @@ class Explorer:
         self.tree.bind("<<TreeviewSelect>>", self.on_select)
         self.c.bind("<Configure>", lambda _e: self.redraw())
         self.current = None
-        self.info.configure(text=f"{name}（提案者: {by}）\n左の木でノードをクリックすると、ここに中身が出ます。"
+        self.info.configure(text=f"{name}（提案者: {by}、署名者: {self.signed_by}）\n左の木でノードをクリックすると、ここに中身が出ます。"
                                  "◆ は木の中の 2 か所以上に出るノード。")
 
     # 左のペイン
@@ -183,13 +183,13 @@ class Explorer:
 def main():
     src = sys.stdin.read()
     try:
-        name, by, roots, nodes = read_graph(src)
+        name, by, signed_by, roots, nodes = read_graph(src)
     except SexprError as e:
         raise SystemExit(f"llint_wm_explore: cannot read the graph: {e}")
     print(f"llint_wm_explore: {len(nodes)} nodes. Click a node on the left; close the window to finish.",
           file=sys.stderr)
     root = tk.Tk()
-    Explorer(root, name, by, roots, nodes)
+    Explorer(root, name, by, signed_by, roots, nodes)
     root.mainloop()
 
 
