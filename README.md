@@ -1,7 +1,8 @@
 # llint — 論理 Lint の PoC
 
 解説（JibunDev の系の地図）: [https://takamitsu-ishioka.github.io/systems/llint.html](https://takamitsu-ishioka.github.io/systems/llint.html)  
-構想: [命題レベル・アテンションと人間による命題精錬を備えた論理IDEの構想](https://zenn.dev/kisaburo_y/articles/e5834adf138646)（Zenn）  
+構想から PoC まで: [論理 Lint を作ってみたら、設計が変わった](https://zenn.dev/kisaburo_y/articles/llint-design-changed-by-poc)（Zenn、2026-12）  
+初期の構想: [命題レベル・アテンションと人間による命題精錬を備えた論理IDEの構想](https://zenn.dev/kisaburo_y/articles/e5834adf138646)（Zenn、2026-10）  
 探索ログ（分岐・選択・棄却）: [survival-strategy の README §8](https://github.com/takamitsu-ishioka/survival-strategy#8-探索ログ)  
 
 ## 1. 根
