@@ -150,6 +150,17 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
     - 例: `bin/llint_wm_check.sh examples/software_install.wm 0.6 embed tsv < examples/ffmpeg_doc.props.jsonl`  
 14. [bin/llint_check_compare.sh](bin/llint_check_compare.sh) `<wm.jsonl> <wm> <threshold> <text|tree|embed>`: 同じ文書を新旧 2 形式の .wm で検査し、食い違いだけを出す（DJC）。検査器を C++ に移すときの基準にもなる  
 
+### 3.1 試作: 「導けるか」を LLM 2 つに問う（2026-12-16、ヒトの承認）
+
+一致判定 `embed` は近さを測るだけで、前提から導けるかを見ない（§6 の 8）。記事 082 の推論 8 つは、どれも近さ 0.60〜0.72 で、7 つがしきい値 0.6 で前提につながった。そこで、前提の全部と X から Y が導けるかを LLM に問う。検査器とはまだつないでいない。
+
+1. [bin/llint_derivation_questions.sh](bin/llint_derivation_questions.sh) `<wm.jsonl> <doc|controls>`: 問いを作る（決定的）
+2. [bin/llint_derivation_ask.sh](bin/llint_derivation_ask.sh) `<model> <parallel>`: 導ける（使った前提）・足りない（足すべき前提）・導けない を答えさせる。1 問 1 回の呼び出し
+3. [bin/llint_derivation_ablate.sh](bin/llint_derivation_ablate.sh): 使ったと答えた前提を 1 つずつ抜いた問いを作る（決定的）。2 でもう一度問い、抜いても導けるなら、その前提は飾り
+4. [bin/llint_derivation_compare.sh](bin/llint_derivation_compare.sh): 2 つの LLM の答えを突き合わせ、yes・no・split に分ける（決定的）。split はヒトが決める
+
+結果（Sonnet と Opus、各 1 回）: 答えの分かっている対照 [examples/derivation_controls.jsonl](examples/derivation_controls.jsonl) は 8 問とも正解。記事 082 の推論 8 つは、2 つとも「導ける」とは答えなかった（足りない・導けない の内訳は 8 つのうち 2 つで割れた）。対照は AI が作ったやさしいもので、数も少ない。
+
 ## 4. データ形式
 
 JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_records.py)。  
