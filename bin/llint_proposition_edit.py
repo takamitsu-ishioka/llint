@@ -55,7 +55,8 @@ def main():
                 if c == "e":
                     t = ask(tty_in, tty_out, "新しい文言（空行で戻る）> ").strip()
                     if t:
-                        kept[p["id"]] = {**p, "text": t}
+                        # 木と 5W1H は直す前の文のもの。残すと検査が古い文で行われるので捨てる
+                        kept[p["id"]] = {k: v for k, v in p.items() if k not in ("tree", "w5h1")} | {"text": t}
                         break
                     continue
                 if c == "q":

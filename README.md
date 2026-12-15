@@ -161,6 +161,24 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 
 結果（Sonnet と Opus、各 1 回）: 答えの分かっている対照 [examples/derivation_controls.jsonl](examples/derivation_controls.jsonl) は 8 問とも正解。記事 082 の推論 8 つは、2 つとも「導ける」とは答えなかった（足りない・導けない の内訳は 8 つのうち 2 つで割れた）。対照は AI が作ったやさしいもので、数も少ない。
 
+### 3.2 試作: 足りない前提をヒトに問う（2026-12-16、ヒトの承認）
+
+「足りない」の答えに付いた前提を、ヒトが認める・直して認める・認めない・保留で答える。認めた前提は署名付きの .wm になり、次の問いから効く。
+
+- [bin/llint_premise_review.sh](bin/llint_premise_review.sh) `<wm.jsonl> <log.jsonl> <signer> <model_a> <model_b> <parallel> <work_dir>`: 下の部品をつなぐ手順。別の端末で動かす
+  ```
+  bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexpr \
+    | bin/llint_premise_review.sh examples/consultation_wait.wm.jsonl _premise_log.jsonl kisaburo_y sonnet opus 4 _review
+  ```
+1. [bin/llint_premise_candidates.sh](bin/llint_premise_candidates.sh): 候補をヒトに見せる前のふるい。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「言い換えかもしれない」と印を付ける。答えるのは、提案したのとは別のモデル
+2. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 端末でヒトに問い、判断を `<log.jsonl>` に追記する。1 件認めるたびに止まり、手順の側が残りの推論を問い直す。「同じ前提か」を機械に決めさせないため
+3. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論（LLM 2 つがともに「導ける」）の候補を除く
+4. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
+
+- 一次情報はログ（追記専用）。棄却も残るので、同じ問いは二度出ない。保留は次の回にまた出る
+- 「認める」は、その文が一般に成り立つという署名になる。その文書の中だけの仮定は保留にする
+- LLM の答えは揺れる（同じ問いに 6 回中 1 回、違う答えが出た例がある）
+
 ## 4. データ形式
 
 JSON Lines。1 行 1 レコード。定義は [bin/llint_records.py](bin/llint_records.py)。  

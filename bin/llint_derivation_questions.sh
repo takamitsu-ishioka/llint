@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "$#" -ne 2 ] || [ -t 0 ]; then
   {
     echo "$BASENAME: Wrong number of arguments, or no stdin"
-    echo "usage: $BASENAME <wm.jsonl> <doc|controls> < document_propositions.jsonl > questions.jsonl"
+    echo "usage: $BASENAME <wm.jsonl[,more.wm.jsonl...]> <doc|controls> < document_propositions.jsonl > questions.jsonl"
     echo "example: $BASENAME examples/consultation_wait.wm.jsonl controls < examples/derivation_controls.jsonl"
     echo
     awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"

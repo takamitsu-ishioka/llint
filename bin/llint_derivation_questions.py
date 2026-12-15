@@ -14,7 +14,12 @@ def sentence(p):
 
 
 try:
-    _, wm, _ = load_file(wm_path)
+    wm = {}
+    for path in wm_path.split(","):
+        for i, p in load_file(path)[1].items():
+            if i in wm:
+                raise RecordError(f"{path}: id {i} is also in another .wm")
+            wm[i] = p
     premises = [{"id": f"P{n}", "wm": i, "text": sentence(p)} for n, (i, p) in enumerate(wm.items(), 1)]
     out = []
     if form == "controls":

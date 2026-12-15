@@ -31,7 +31,7 @@ def check(out, q):
     lines = [l for l in out.strip().splitlines() if l.strip()]
     f = [c.strip() for c in lines[0].split("\t")] if len(lines) == 1 else []
     if len(f) != 3:
-        return None, "the answer must be one line with 3 tab-separated fields"
+        return None, f"the answer must be one line with 3 tab-separated fields, got {out.strip()[:200]!r}"
     answer, used, missing = f
     ids = [] if used == "-" else [u.strip() for u in used.split(",")]
     known = {p["id"] for p in q["premises"]} | ({"X"} if q["x"] else set())
@@ -60,7 +60,7 @@ def ask(q):
         a, err = check(p.stdout, q)
         if a:
             return {**q, "model": model, **a}, None
-        note = f"\n\n(Your previous answer was rejected: {err}. Answer again.)"
+        note = f"\n\n(Your previous answer was rejected: {err}. Output only the one line.)"
     return None, err
 
 
