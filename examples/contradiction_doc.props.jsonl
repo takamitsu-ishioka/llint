@@ -1,0 +1,6 @@
+{"kind": "prop", "id": "d1", "text": "パッケージマネージャーでFFmpegをインストールする", "conf": 1.0, "tree": "(PHRASE (PHRASE (\"パッケージマネージャー\") (\"で\")) (PHRASE (\"FFmpeg\") (\"を\")) (PHRASE (\"インストールする\")))"}
+{"kind": "prop", "id": "d2", "text": "依存関係の問題が起きることがある", "conf": 1.0, "tree": "(PHRASE (PHRASE (\"依存関係\") (\"の\") (\"問題\") (\"が\")) (PHRASE (\"起きる\") (\"こと\") (\"が\") (\"ある\")))"}
+{"kind": "prop", "id": "d3", "text": "コンテナでFFmpegを動かす", "conf": 1.0, "tree": "(PHRASE (PHRASE (\"コンテナ\") (\"で\")) (PHRASE (\"FFmpeg\") (\"を\")) (PHRASE (\"動かす\")))"}
+{"kind": "prop", "id": "d4", "text": "依存関係の問題が起きない", "conf": 1.0, "tree": "(PHRASE (PHRASE (\"依存関係\") (\"の\") (\"問題\") (\"が\")) (PHRASE (\"起き\") (\"ない\")))"}
+{"kind": "graph", "id": "g1", "type": "supports", "members": ["d1", "d2"]}
+{"kind": "graph", "id": "g2", "type": "supports", "members": ["d3", "d4"]}

@@ -143,6 +143,12 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
     - 見た目の細かい調整は後回し  
 11. [bin/llint_wm_show.sh](bin/llint_wm_show.sh) `<wm_file>`: 上の 2 つをパイプでつなぐ手順。例: `bin/llint_wm_show.sh examples/software_install.wm`  
    - ビルドは `make`（`initialize.sh` が呼ぶ）。生成物は `_build/`
+12. [bin/llint_wm_records.sh](bin/llint_wm_records.sh): 芯の `(GRAPH ...)` を、検査器（6）が読む JSON Lines の .wm に直す（決定的）。移行中のつなぎの部品  
+    - `(IF (NOT B) (NOT A))` は requires、`(IF A (NOT B))` は contradicts に戻す。検査器に無い形（`OR`・`XOR`・それ以外の `NOT`）は関係ごと落とし、stderr に警告する  
+    - id は `名前:ハンドル`（例 `software_install:n6`）。署名は S 式の書き方が未決なので、すべて署名なしになる  
+13. [bin/llint_wm_check.sh](bin/llint_wm_check.sh) `<wm[,wm...]> <threshold> <text|tree|embed> <tsv|json>`: 文書を S 式の .wm と照合する。9・12・6 をつなぐだけの手順  
+    - 例: `bin/llint_wm_check.sh examples/software_install.wm 0.6 embed tsv < examples/ffmpeg_doc.props.jsonl`  
+14. [bin/llint_check_compare.sh](bin/llint_check_compare.sh) `<wm.jsonl> <wm> <threshold> <text|tree|embed>`: 同じ文書を新旧 2 形式の .wm で検査し、食い違いだけを出す（DJC）。検査器を C++ に移すときの基準にもなる  
 
 ## 4. データ形式
 
@@ -185,6 +191,7 @@ JSON Lines から S 式へ移す。見本は [examples/software_install.wm](exam
 - [examples/software_install.wm](examples/software_install.wm): 同じものを S 式の .wm に移した見本。同じ命題の繰り返しが共有になり、セル 439 個分が 216 個になる
 - [examples/ffmpeg_doc.md](examples/ffmpeg_doc.md): 飛躍を含む文書
 - [examples/ffmpeg_doc.props.jsonl](examples/ffmpeg_doc.props.jsonl): その命題グラフ（手書き）。飛躍と足りない前提が見つかる
+- [examples/contradiction_doc.props.jsonl](examples/contradiction_doc.props.jsonl): 矛盾を含む文書（手書き）。パッケージマネージャーとコンテナの両方を勧め、依存関係の問題が「起きることがある」と「起きない」を並べる
 - [examples/ffmpeg_doc.sexpr](examples/ffmpeg_doc.sexpr): 同じ文書の節構造と語のまとまり（手書きを新形式に変換。LLM の出力と比べる基準）
 - [examples/consultation_wait.md](examples/consultation_wait.md): note 記事「[いくつかの命題から導く「診察待ち苦痛ゼロ」の仕組み](https://note.com/kisaburo_y/n/n3b5cb4ece2ff)」の Claude の回答部分
 - [examples/consultation_wait.wm.jsonl](examples/consultation_wait.wm.jsonl): 同じ記事でヒトが与えた 6 つの前提（ヒトの署名あり。命題グラフは無い）
