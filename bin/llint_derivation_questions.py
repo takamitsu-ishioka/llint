@@ -3,24 +3,14 @@
 import json
 import sys
 
-from llint_records import RecordError, load_file, parse_lines
-from llint_sexpr import parse_one, readable
+from llint_premises import load_premises, sentence
+from llint_records import RecordError, parse_lines
 
 wm_path, form = sys.argv[1], sys.argv[2]
 
 
-def sentence(p):
-    return readable(parse_one(p["tree"])) if "tree" in p else p["text"]
-
-
 try:
-    wm = {}
-    for path in wm_path.split(","):
-        for i, p in load_file(path)[1].items():
-            if i in wm:
-                raise RecordError(f"{path}: id {i} is also in another .wm")
-            wm[i] = p
-    premises = [{"id": f"P{n}", "wm": i, "text": sentence(p)} for n, (i, p) in enumerate(wm.items(), 1)]
+    premises = [{k: p[k] for k in ("id", "wm", "text")} for p in load_premises(wm_path)]
     out = []
     if form == "controls":
         for line in sys.stdin:

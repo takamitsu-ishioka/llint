@@ -83,6 +83,12 @@
    - .wm はカンマ区切りで複数与えられる（例: ヒトの前提と、AI が提案した常識）
    - 検査は根の命題グラフ（doc）を引数とする再帰関数: 子を先に検査してから、そのグラフの型の規則を当てる（命題には `missing_premise`、supports には推論と `unstated_assumption`、doc には `contradiction`）
    - 矢印が文書の別の命題に支えられていれば、矢印の側はその命題を根として検査する。and の主張の度合いは子の最小、gap は子の最大
+   - 意味で検査する版: [bin/llint_meaning_check.sh](bin/llint_meaning_check.sh) `<wm[,wm...]> <model_a> <model_b> <parallel> <times> <work_dir> <tsv|json>`。文の近さでなく、2 つのモデルの判定で飛躍（`leap`）と矛盾（`contradiction`）を挙げる。途中でヒトに聞かない。文は LLM に送られる
+     - .wm の矢印は「「A」ならば「B」」という 1 つの前提の文にする。矢印の端の命題は、それ単独では前提にしない（[bin/llint_premises.py](bin/llint_premises.py)）
+     - 矛盾は [bin/llint_contradiction_find.sh](bin/llint_contradiction_find.sh) が、文書の命題どうしと、文書と前提の間で探す。仮定と、仮定から導いた結論は比べない
+     - 近さで比べる版との違い（記事 082、2026-12-16）: 近さの版は 5 つの推論を「世界モデルに一致する命題が無いので検査できない」とした。意味の版は 6 つの推論を検査し、足りない前提の例も挙げ、近さの版に無い矛盾を 1 件見つけた。58 命題で 2〜3 分かかる
+     - 意味の版に無いもの: `missing_premise`（requires の先が文書に無い）と `unstated_assumption`（根が前提につながらない）。これらは近さの版で見る
+     - 限界: 半分（4 回中 2 回）という矛盾のしきい値は、上の見本の誤報を見て決めた。ほかの文書ではまだ確かめていない
 7. [bin/llint_graph_render.sh](bin/llint_graph_render.sh): 命題グラフ（表）を、人が構造を読むための S 式にする（決定的）。SSoT は表で、S 式は見え方
    ```
    (DOC
