@@ -1,7 +1,7 @@
 # 通っていない推論(stdin のふるい済みの候補)の足りない前提を、はい・いいえ で答えられる質問にしてヒトに聞く。llint_premise_confirm.sh から呼ばれる。
 # 前提の文や「一般に成り立つか」は判断させない。候補を、経験で答えられる質問(反例があるか)に直してから聞く。
 # 階層化入力モデル:
-#   選択フレーム(はい / いいえ / 分からない / 本文を見る / あとで)
+#   選択フレーム(はい / いいえ / 分からない / 元の文章を見る / あとで)
 #     → いいえ: 質問を打ち消した文(答えたとおりの文)を前提として記録する
 #     → はい: 選択フレーム(具体例 / ほかのことを書く / 具体例は言わない) → 選んだ事実を前提として記録する
 #         → 選択フレーム(それなら、本文の結論は言いすぎか: はい / いいえ / 分からない)
@@ -34,13 +34,16 @@ def norm(t):
 
 
 def candidates(rows):
-    """ふるいの答えを候補ごとにまとめ、足せば導けるものだけを返す。2 つ目の値は、見せない候補の数。"""
+    """ふるいの答えを候補ごとにまとめ、足せば導けるものを返す。2 つ目の値は、使わない候補の数。
+    1 つも無い推論は、ふるいに落ちた候補を使う。記録するのは質問への答えだけなので、候補が完全でなくても害は無い。"""
     cands = {}
     for r in rows:
         c = r["candidate"]
         e = cands.setdefault((c["id"], norm(c["premise"])), {**c, "x": r["x"], "y": r["y"]})
         e[r["test"]] = r["answer"] == "導ける"
     good = [c for c in cands.values() if c.get("with")]
+    have = {c["id"] for c in good}
+    good += [c for c in cands.values() if c["id"] not in have]
     return good, len(cands) - len(good)
 
 
@@ -75,7 +78,7 @@ todo = {}  # 推論の id → 候補
 for c in good:
     if not closed(c["x"], c["y"]) and norm(c["premise"]) not in turned_down(c["x"], c["y"]) | {norm(p) for p in accepted}:
         todo.setdefault(c["id"], []).append(c)
-print(f"llint_premise_confirm: {len(todo)} inference(s) to ask; {hidden} candidate(s) hidden (not confirmed that adding the premise makes the conclusion follow)", file=sys.stderr)
+print(f"llint_premise_confirm: {len(todo)} inference(s) to ask; {hidden} weaker candidate(s) not used", file=sys.stderr)
 if not todo:
     sys.exit(0)
 try:
@@ -208,7 +211,7 @@ def ask_yes(c, m):
     if fact and consistent(c, fact):
         record(c, "accept", [c], written=fact, asked=asked)
         saved(fact)
-        say(f"\nそれなら、本文の「{c['y']}」は言いすぎですか？\n")
+        say(f"\nそれなら、文章の「{c['y']}」は言いすぎですか？\n")
         if choose(["はい", "いいえ", "分からない"]) == 0:
             record(c, "reject_inference", [c], reason=fact)
             saved(f"「{c['x']} → {c['y']}」は認めない")
@@ -230,10 +233,10 @@ def ask_inference(options):
             asked = True
             say(f"\n{m['question']}\n")
             while True:
-                k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "本文を見る", "あとで"])
+                k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "元の文章を見る", "あとで"])
                 if k != 3:
                     break
-                say(f"\n  | {o.get('source') or '（本文なし）'}\n\n  確かめている所: {o['x']}\n    → {o['y']}\n\n{m['question']}\n")
+                say(f"\n  | {o.get('source') or '（段落なし）'}\n\n  確かめている所: {o['x']}\n    → {o['y']}\n\n{m['question']}\n")
             if k == 0:
                 ask_yes(o, m)
             elif k == 1 and not consistent(o, m["statement"]):
@@ -250,7 +253,7 @@ def ask_inference(options):
         tries += 1
         # まだ何も聞いていなければ、黙って 1 度だけ作り直す。聞いた後は、続けるかをヒトが決める
         if asked:
-            say(f"\n本文の「{c['y']}」について、ほかの質問を作りますか？\n")
+            say(f"\n文章の「{c['y']}」について、ほかの質問を作りますか？\n")
         if choose(["はい", "いいえ"]) if asked else tries > 1:
             record(c, "defer", options)
             return
@@ -263,7 +266,7 @@ def ask_inference(options):
 
 
 if not any(e["session"] == session for e in log):
-    say(f"\n知っていることで答えてください。答えは {by} の判断として記録し、本文の確認に使います。取り消しは llint_premise_retract.sh でできます。\n")
+    say(f"\n知っていることで答えてください。答えは {by} の判断として記録し、文章の確認に使います。取り消しは llint_premise_retract.sh でできます。\n")
 try:
     for options in todo.values():
         ask_inference(options)

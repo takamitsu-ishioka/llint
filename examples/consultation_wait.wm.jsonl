@@ -1,4 +1,4 @@
-{"kind": "meta", "name": "consultation_wait", "proposed_by": "ヒト（note 記事 082 の前提）", "signed_by": "kisaburo_y", "note": "出典 https://note.com/kisaburo_y/n/n3b5cb4ece2ff 。命題はヒトが与えた 6 つだけ。命題間の関係はヒトが与えていないので無い。木は AI が手で起こした"}
+{"kind": "meta", "name": "consultation_wait", "title": "note の記事 082（診察の待ち時間）", "proposed_by": "ヒト（note 記事 082 の前提）", "signed_by": "kisaburo_y", "note": "出典 https://note.com/kisaburo_y/n/n3b5cb4ece2ff 。命題はヒトが与えた 6 つだけ。命題間の関係はヒトが与えていないので無い。木は AI が手で起こした"}
 {"kind": "prop", "id": "p1", "text": "診察は情報処理である", "conf": 1.0, "tree": "(PHRASE (PHRASE (\"診察\") (\"は\")) (PHRASE (\"情報処理\") (\"である\")))"}
 {"kind": "prop", "id": "p2", "text": "診察は通信で代替できる", "conf": 1.0, "tree": "(PHRASE (PHRASE (\"診察\") (\"は\")) (PHRASE (\"通信\") (\"で\")) (PHRASE (\"代替\") (\"できる\")))"}
 {"kind": "prop", "id": "p3", "text": "検査は情報収集である", "conf": 1.0, "tree": "(PHRASE (PHRASE (\"検査\") (\"は\")) (PHRASE (\"情報収集\") (\"である\")))"}

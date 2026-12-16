@@ -169,7 +169,9 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 bin/llint_sample_review.sh consultation_wait kisaburo_y
 ```
 
-下の 3.1.5 と 3.2 を続けて行う。`q` で中断しても、同じコマンドで続きから始まる。
+下の 3.1.5 と 3.2 を続けて行う。`q` で中断しても、同じコマンドで続きから始まる。  
+最後に、結果の 1 枚（`_review/<name>/report.html`）を [bin/llint_report_build.sh](bin/llint_report_build.sh) が作る。崩れた推論・まだ決まっていない推論・通った推論と、ヒトが答えた事実を載せる。ヒトの答えが入るので git に入れない。  
+見本は 2 つ: `consultation_wait`（note の記事 082）、`paper_benefits`（JibunDev の論文の草稿 6.1 節）
 
 ### 3.1.5 試作: 読み方をヒトに選んでもらう（2026-12-16、ヒトの承認）
 
@@ -184,14 +186,14 @@ bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexp
 bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > _review/chosen.jsonl
 ```
 
-0. [bin/llint_source_attach.sh](bin/llint_source_attach.sh) `<document.md>`: 命題に、本文の段落を付ける。画面の「本文を見る」で出す。切り出した文だけでは判断できないことがある
+0. [bin/llint_source_attach.sh](bin/llint_source_attach.sh) `<document.md>`: 命題に、本文の段落を付ける。読み方の質問では初めから、前提の質問では「元の文章を見る」で出す。切り出した文だけでは判断できないことがある
 1. [bin/llint_reading_questions.sh](bin/llint_reading_questions.sh) `<model>`: 次の 3 種類を拾う
    - 「A たら B」は、手順か推論か。手順なら前提を問わない
    - 同じ結論に前提が 2 つ付く所は、並列・そろって 1 つ・鎖のどれか
    - 指示語が何を指すか。別のモデルの答えが今の読みと同じなら問わない
-   - 接続の言葉が無い推論は、[bin/llint_link_propose.sh](bin/llint_link_propose.sh) `<model_a> <model_b> <times>` が候補を挙げる。すべての命題に、前のどの命題とどういう関係か（だから・なぜなら・手段・順番・言い換え・対比・並列・なし）を答えさせ、答えの 4 分の 3 以上がそろった組だけを、「本文は、「A」だから「B」と述べていますか？」と聞く
+   - 接続の言葉が無い推論は、[bin/llint_link_propose.sh](bin/llint_link_propose.sh) `<model_a> <model_b> <times>` が候補を挙げる。すべての命題に、前のどの命題とどういう関係か（だから・なぜなら・手段・順番・言い換え・対比・並列・なし）を答えさせ、答えの 4 分の 3 以上がそろった組だけを、「この文章は、「A」だから「B」と述べていますか？」と聞く
 2. [bin/llint_reading_confirm.sh](bin/llint_reading_confirm.sh) `<log.jsonl> <signer>`: はい・いいえ の質問で聞き、ログ（追記専用の一次情報）に残す
-   - 論理の構造の名前（並列・鎖など）は選ばせない。「本文は、「A」だから「B」と述べていますか？」のような質問を最大 4 つ聞けば、答えから読み方が決まる
+   - 論理の構造の名前（並列・鎖など）は選ばせない。「この文章は、「A」だから「B」と述べていますか？」のような質問を最大 4 つ聞けば、答えから読み方が決まる
 3. [bin/llint_reading_apply.sh](bin/llint_reading_apply.sh) `<log.jsonl> <signer>`: 選ばれた読み方を命題グラフに当てはめる。決定的
 
 - 指示語は、指す先に置き換えると文が壊れることがあるので、前提を問うときは「この仕組み〔＝…〕が機能する」の形で見せる
@@ -206,7 +208,7 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
   ```
 1. [bin/llint_derivation_repeat.sh](bin/llint_derivation_repeat.sh) `<times>`、[bin/llint_derivation_tally.sh](bin/llint_derivation_tally.sh) `<total>`: 同じ問いを 2 つのモデルに `<times>` 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
 2. [bin/llint_premise_screen.sh](bin/llint_premise_screen.sh): 通らなかった推論の候補を、提案したのとは別のモデルでふるいにかける。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「推論の言い直しかもしれない」と印を付ける
-3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 候補を、はい・いいえ で答えられる質問に直して聞く。前提の文を見せて「一般に成り立つか」を判断させると、認知負荷が高いため（例: 「検査の後に残る待ちは診察の待ちだけである」→「病院で検査が終わった後、診察以外のことで待つことはありますか？」）。質問は反例を尋ねる形にそろえ、[bin/llint_premise_question.sh](bin/llint_premise_question.sh) が作る。「いいえ」なら答えたとおりの文を前提として記録する。「はい」なら具体例（会計の順番を待つ、など）を選んでもらって記録し、本文の結論が言いすぎかを聞く。「分からない・どちらとも言えない」「本文を見る」「あとで」もある
+3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 候補を、はい・いいえ で答えられる質問に直して聞く。前提の文を見せて「一般に成り立つか」を判断させると、認知負荷が高いため（例: 「検査の後に残る待ちは診察の待ちだけである」→「病院で検査が終わった後、診察以外のことで待つことはありますか？」）。質問は反例を尋ねる形にそろえ、[bin/llint_premise_question.sh](bin/llint_premise_question.sh) が作る。「いいえ」なら答えたとおりの文を前提として記録する。「はい」なら具体例（会計の順番を待つ、など）を選んでもらって記録し、本文の結論が言いすぎかを聞く。「分からない・どちらとも言えない」「元の文章を見る」「あとで」もある
 4. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論を除く
 5. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
 

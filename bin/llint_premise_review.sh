@@ -3,6 +3,7 @@
 # 判定は 2 つのモデルに <times> 回ずつ聞き、全部が「導ける」のときだけ通す(答えは揺れるため)。
 # 1 件認めるたびに、残りの推論をその前提込みで問い直す。通った推論の候補は、もう問わない。
 # 作業用の表は <work_dir> に残る。LLM の答えも cache.jsonl に残り、再開したとき同じ問いは聞き直さない。.wm はログから llint_premise_wm.sh で作り直せる。
+# 問い直しごとの集計は history.jsonl に足していく(llint_report_build.sh が読む)。
 # exit code: 0 = すべて答えた、1 = 中断、2 = 誤り。
 set -euo pipefail
 
@@ -51,7 +52,10 @@ judge() {  # いまの問いを 2 つのモデルに <times> 回ずつ聞き、�
   ask "$b" "$w/qn" "$w/qn.b" || rc=1
   wait "$pid" || rc=1
   [ "$rc" -eq 0 ] || exit 2
-  cat "$w/qn.a" "$w/qn.b" | "$SCRIPT_DIR/llint_derivation_tally.sh" "$((times * 2))" >> "$w/tallies.jsonl"
+  cat "$w/qn.a" "$w/qn.b" | "$SCRIPT_DIR/llint_derivation_tally.sh" "$((times * 2))" > "$w/tally"
+  cat "$w/tally" >> "$w/tallies.jsonl"
+  python3 -c 'import json,sys
+for l in sys.stdin: print(json.dumps({"run": sys.argv[1], **json.loads(l)}, ensure_ascii=False))' "$session" < "$w/tally" >> "$w/history.jsonl"
 }
 
 : > "$w/tallies.jsonl"

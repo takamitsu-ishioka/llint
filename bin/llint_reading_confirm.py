@@ -1,5 +1,5 @@
 # 読み方の問い(stdin)を、はい・いいえ で答えられる質問にして端末に 1 つずつ出す。llint_reading_confirm.sh から呼ばれる。
-# 階層化入力モデル: 選択フレーム(はい / いいえ / 分からない / 本文を見る / あとで)
+# 階層化入力モデル: 選択フレーム(はい / いいえ / 分からない / あとで)
 #   指示語: 指す先の候補を 1 つずつ聞く。全部「いいえ」のときだけ入力フレーム(空行で省く)
 #   たら: 順番を述べているか → 理由と結論を述べているか
 #   接続の言葉が無い推論: A だから B と述べているか
@@ -62,17 +62,14 @@ class Later(Exception):
 
 
 def yes(s, asked, question):
-    """選択フレーム。はい = True、いいえ = False、分からない = None。あとで は Later。"""
+    """選択フレーム。はい = True、いいえ = False、分からない = None。あとで は Later。
+    文章が何を言っているかの質問なので、文章の段落を初めから見せる。"""
     tty_out.write(f"\n{question}\n")
-    while True:
-        k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "本文を見る", "あとで"])
-        if k == 3:
-            tty_out.write("\n" + "".join(f"  | {l}\n" for l in (s.get("source") or "（本文なし）").splitlines()) + f"\n{question}\n")
-            continue
-        if k == 4:
-            raise Later
-        asked.append({"question": question, "answer": ["はい", "いいえ", "分からない"][k]})
-        return [True, False, None][k]
+    k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "あとで"])
+    if k == 3:
+        raise Later
+    asked.append({"question": question, "answer": ["はい", "いいえ", "分からない"][k]})
+    return [True, False, None][k]
 
 
 def read(s, asked):
@@ -91,19 +88,19 @@ def read(s, asked):
     p = s.get("plain") or s["key"][1:]
     if s["kind"] == "procedure":
         a, b = p
-        first = yes(s, asked, f"本文は、「{a}」の次に「{b}」と、することの順番を述べていますか？")
+        first = yes(s, asked, f"この文章は、「{a}」の次に「{b}」と、することの順番を述べていますか？")
         if first:
             return "choose", "procedure"
-        second = yes(s, asked, f"本文は、「{a}」を理由にして「{b}」と述べていますか？")
+        second = yes(s, asked, f"この文章は、「{a}」を理由にして「{b}」と述べていますか？")
         return ("choose", "inference") if second else ("defer" if None in (first, second) else "none", None)
     if s["kind"] == "link":
-        r = yes(s, asked, f"本文は、「{p[0]}」だから「{p[1]}」と述べていますか？")
+        r = yes(s, asked, f"この文章は、「{p[0]}」だから「{p[1]}」と述べていますか？")
         return ("choose", "supports") if r else ("defer" if r is None else "none", None)
     a, b, c = p
-    ab = yes(s, asked, f"本文は、「{a}」だから「{b}」と述べていますか？")
+    ab = yes(s, asked, f"この文章は、「{a}」だから「{b}」と述べていますか？")
     if ab:
         return "choose", "chain_ab"
-    ba = yes(s, asked, f"本文は、「{b}」だから「{a}」と述べていますか？")
+    ba = yes(s, asked, f"この文章は、「{b}」だから「{a}」と述べていますか？")
     if ba:
         return "choose", "chain_ba"
     only_a = yes(s, asked, f"「{b}」でなくても、「{a}」だけで「{c}」と言えますか？")
@@ -118,7 +115,7 @@ def read(s, asked):
 try:
     for n, s in enumerate(todo, 1):
         asked = []
-        tty_out.write(f"\n[{n}/{len(todo)}]")
+        tty_out.write(f"\n[{n}/{len(todo)}] 調べている文章から:\n" + "".join(f"  | {l}\n" for l in (s.get("source") or "（段落なし）").splitlines()))
         try:
             decision, reading = read(s, asked)
         except Later:
