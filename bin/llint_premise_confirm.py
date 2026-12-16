@@ -3,7 +3,8 @@
 #   選択フレーム(候補 / どれでもない / あとで)
 #     → 候補: 選択フレーム(この文のまま認める / 言い回しを直した候補を出させる / 戻る)
 #     → どれでもない: 選択フレーム(理由を伝えて別の候補 / 前提の文を自分で書く / この推論は認めない / 戻る)
-#       → 自分で書く: 入力フレーム(空行で戻る) → 導けないときだけ選択フレーム(書き直す / それでも署名する)
+#       → 自分で書く: 入力フレーム(空行で戻る) → 導けないときだけ選択フレーム(書き直す / 文は正しく、結論の方が誤り / それでも署名する)
+#         文は正しく、結論の方が誤り = 文を前提として署名し(accept)、この推論は認めない(reject_inference)。2 つの記録を残す
 # 前提を 1 つ認めたら止まる(終了コード 3)。ほかの推論も通るかもしれないので、問い直してから続ける。
 # ログの decision: accept = 前提を認めた、none = 見せた候補はどれでもない、reject_inference = 推論を認めない、defer = あとで。
 #   (reject は、1 件ずつ はい・いいえ で聞いていた版の「この前提を認めない」)
@@ -141,22 +142,23 @@ def more(c, shown):
 
 
 def write(c):
-    """入力フレーム。認める文を返す。None なら 1 段戻る。"""
+    """入力フレーム。認める文と、その文が結論を崩すとヒトが見たかを返す。文が None なら 1 段戻る。"""
     while True:
         t = ask("前提の文（空行で戻る）> ")
         if not t:
-            return None
+            return None, False
         say("確かめています...\n")
         q = question(c)
         qs = tool("llint_derivation_repeat.sh", [times], [{**q, "premises": q["premises"] + [{"id": "M", "text": t}]}])
         yes = sum(a["answer"] == "導ける" for m in (model_a, model_b) for a in tool("llint_derivation_ask_cached.sh", [cache_path, m, times], qs))
         if yes == 2 * int(times):
-            return t
+            return t, False
         say(f"この文を足しても、導けると答えたのは {2 * int(times)} 回中 {yes} 回です。\n")
-        if yes == 0:
-            say("前提ではなく、理由や感想を書いていませんか。署名すると、この文が一般に成り立つ前提として世界モデルに入ります。\n")
-        if choose(["書き直す", f"それでも「{t}」を前提として署名する"]) == 1:
-            return t
+        say("署名すると、この文は一般に成り立つ前提として世界モデルに入ります。\n")
+        k = choose(["書き直す", f"「{t}」は正しい。誤っているのは結論の方（この文を前提として署名し、この推論は認めない）",
+                    f"「{t}」を前提として署名する（この推論は、まだ決めない）"])
+        if k:
+            return t, k == 1
 
 
 def rephrase(c):
@@ -213,9 +215,11 @@ def ask_inference(head, options):
                     break
                 say("別の候補は出ませんでした。\n")
             elif k == 1:
-                t = write(c)
+                t, refutes = write(c)
                 if t:
                     record(c, "accept", options, written=t)
+                    if refutes:
+                        record(c, "reject_inference", options, reason=t)
                     done()
             elif k == 2:
                 record(c, "reject_inference", options, reason=ask("認めない理由（空行で省く）> "))

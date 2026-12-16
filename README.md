@@ -201,7 +201,7 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
   ```
 1. [bin/llint_derivation_repeat.sh](bin/llint_derivation_repeat.sh) `<times>`、[bin/llint_derivation_tally.sh](bin/llint_derivation_tally.sh) `<total>`: 同じ問いを 2 つのモデルに `<times>` 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
 2. [bin/llint_premise_screen.sh](bin/llint_premise_screen.sh): 通らなかった推論の候補を、提案したのとは別のモデルでふるいにかける。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「推論の言い直しかもしれない」と印を付ける
-3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 推論 1 つを 1 画面にし、候補・どれでもない・あとで から選んでもらう。並び順は混ぜ、どの LLM の案かは選んだ後に見せる。「どれでもない」の先に、別の候補を出させる・自分で書く・この推論は認めない がある
+3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 推論 1 つを 1 画面にし、候補・どれでもない・あとで から選んでもらう。並び順は混ぜ、どの LLM の案かは選んだ後に見せる。「どれでもない」の先に、別の候補を出させる・自分で書く・この推論は認めない がある。自分で書いた文が結論を崩す事実のとき（例: 検査の後に会計の待ちが残る）は、「文は正しい。誤っているのは結論の方」を選べる。文は前提として署名し、その推論は認めない
 4. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論を除く
 5. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
 
