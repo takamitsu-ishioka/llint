@@ -34,7 +34,7 @@ def log(msg):
 
 def check(out, q):
     lines = [l for l in out.strip().splitlines() if l.strip()]
-    f = [c.strip() for c in lines[0].split("\t")] if len(lines) == 1 else []
+    f = [c.strip() for c in lines[0].replace("<TAB>", "\t").split("\t")] if len(lines) == 1 else []
     if len(f) != 3:
         return None, f"the answer must be one line with 3 tab-separated fields, got {out.strip()[:200]!r}"
     answer, used, missing = f
@@ -43,7 +43,7 @@ def check(out, q):
     if answer not in ("導ける", "足りない", "導けない"):
         return None, "answer is not one of the allowed values"
     if any(u not in known for u in ids) or len(set(ids)) != len(ids):
-        return None, "used contains an unknown or repeated id"
+        return None, f"used contains an unknown or repeated id: {used!r}, allowed: {', '.join(sorted(known))}"
     if (answer == "導ける") != bool(ids):
         return None, "used must be given for 導ける and only for it"
     if (answer == "足りない") != (missing != "-"):
@@ -56,6 +56,8 @@ def check(out, q):
 def ask(q):
     text = "\n".join(f"{p['id']}: {p['text']}" for p in q["premises"])
     text += (f"\n\nX: {q['x']}" if q["x"] else "") + f"\n\nY: {q['y']}"
+    if q.get("avoid"):
+        text += "\n\nThe human did not choose these as the missing premise. Propose a different one, not a rewording:\n" + "\n".join(f"- {t}" for t in q["avoid"])
     note = ""
     for _ in range(3):
         p = subprocess.run(["claude", "-p", "--safe-mode", "--allowedTools", "", "--model", model,

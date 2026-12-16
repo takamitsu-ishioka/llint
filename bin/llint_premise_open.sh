@@ -1,14 +1,14 @@
 #!/bin/bash
-# 通った推論(LLM 2 つがともに「導ける」と答えたもの)を見分ける。pass = その id を出す、split = 片方だけが「導ける」のものを出す、mark = 割れた推論の候補に印を付ける、drop = 通った推論を除く。決定的。
+# 通った推論(集計のどこかで passed になったもの)を、stdin の問い・候補から除く。認めた前提は増えるだけなので、一度通れば通ったままとみなす。決定的。
 set -euo pipefail
 
 BASENAME="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ "$#" -ne 2 ] || [ -t 0 ]; then
+if [ "$#" -ne 1 ] || [ -t 0 ]; then
   {
     echo "$BASENAME: Wrong number of arguments, or no stdin"
-    echo "usage: $BASENAME <answers_b.jsonl|passed.txt> <pass|split|mark|drop> < answers_or_questions.jsonl"
-    echo "example: $BASENAME passed.txt drop < questions.jsonl"
+    echo "usage: $BASENAME <tallies.jsonl> < questions_or_candidates.jsonl"
+    echo "example: $BASENAME _review/tallies.jsonl < questions.jsonl"
     echo
     awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"
   } >&2

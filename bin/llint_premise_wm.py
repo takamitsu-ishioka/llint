@@ -1,5 +1,5 @@
 # 判断のログ(stdin)から、ヒトが認めた前提だけの .wm(S 式)を作る。llint_premise_wm.sh から呼ばれる。
-# 同じ文に後から別の判断があれば、最後の判断に従う(保留は前の判断を変えない)。語のまとまりはまだ分けず、文全体を 1 語とする。
+# 同じ文に後から別の判断があれば、最後の判断に従う(保留・どれでもない・推論の棄却は、前提への判断ではないので数えない)。語のまとまりはまだ分けず、文全体を 1 語とする。
 import json
 import sys
 
@@ -11,7 +11,7 @@ for line in sys.stdin:
     if not line.strip():
         continue
     e = json.loads(line)
-    if e["decision"] == "defer" or e["by"] != by:
+    if e["decision"] not in ("accept", "reject") or e["by"] != by:
         continue
     last[e["premise"]] = e["decision"]
     if e["decision"] == "accept":

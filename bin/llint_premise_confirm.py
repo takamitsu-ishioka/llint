@@ -1,14 +1,21 @@
-# 足りない前提の候補(stdin)を端末でヒトに 1 件ずつ問い、判断をログに 1 行ずつ追記する。llint_premise_confirm.sh から呼ばれる。
-# 階層化入力モデル: 選択フレーム(a/e/r/s/q) → e で入力フレーム(新しい文。空行で 1 段戻る)
-#   → 直した文で導けないときだけ、選択フレーム(k=それでも認める / b=戻る)
-# 1 件認めたら止まる(終了コード 3)。認めた前提でほかの推論も通るかもしれないので、問い直してから続ける。
+# 通っていない推論(stdin のふるい済みの候補)を 1 つずつ端末に出し、足りない前提をヒトに選ばせる。llint_premise_confirm.sh から呼ばれる。
+# 階層化入力モデル:
+#   選択フレーム(候補 / どれでもない / あとで)
+#     → どれでもない: 選択フレーム(別の候補を出させる / 自分で書く / この推論は認めない / 戻る)
+#       → 自分で書く: 入力フレーム(空行で戻る) → 導けないときだけ選択フレーム(それでも認める / 書き直す)
+# 前提を 1 つ認めたら止まる(終了コード 3)。ほかの推論も通るかもしれないので、問い直してから続ける。
+# ログの decision: accept = 前提を認めた、none = 見せた候補はどれでもない、reject_inference = 推論を認めない、defer = あとで。
+#   (reject は、1 件ずつ はい・いいえ で聞いていた版の「この前提を認めない」)
+#   options に、見せた候補を見せた順に残す。選ばれなかっただけの候補は、認めなかったことにはしない。
 import json
 import os
+import random
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
-log_path, by, session, model = sys.argv[1:5]
+log_path, by, session, model_a, model_b, times, tally_path = sys.argv[1:8]
+BIN = os.path.dirname(os.path.abspath(__file__))
 JST = timezone(timedelta(hours=9))
 
 
@@ -16,20 +23,53 @@ def read_jsonl(lines):
     return [json.loads(l) for l in lines if l.strip()]
 
 
-cands = {}
-for r in read_jsonl(sys.stdin):
-    c = cands.setdefault((r["candidate"]["id"], r["candidate"]["premise"]), {**r["candidate"], "x": r["x"], "y": r["y"]})
-    c[r["test"]] = r["answer"] == "導ける"
+def norm(t):
+    return t.strip().rstrip("。")
+
+
+def candidates(rows):
+    """ふるいの答えを候補ごとにまとめ、足せば導けるものだけを返す。2 つ目の値は、見せない候補の数。"""
+    cands = {}
+    for r in rows:
+        c = r["candidate"]
+        e = cands.setdefault((c["id"], norm(c["premise"])), {**c, "x": r["x"], "y": r["y"]})
+        e[r["test"]] = r["answer"] == "導ける"
+    good = [c for c in cands.values() if c.get("with")]
+    return good, len(cands) - len(good)
+
+
 log = []
 if os.path.exists(log_path):
     with open(log_path, encoding="utf-8") as f:
         log = read_jsonl(f)
-decided = {(e["x"], e["y"], e["proposed"]) for e in log if e["decision"] != "defer" or e["session"] == session}
-useless = [c for c in cands.values() if c.get("with") is False]
-unchecked = [c for c in cands.values() if "with" not in c]
-todo = [c for c in cands.values() if c.get("with") and (c["x"], c["y"], c["premise"]) not in decided]
-todo.sort(key=lambda c: bool(c.get("alone")))  # この文だけで導けるものは後ろへ
-print(f"llint_premise_confirm: {len(todo)} to ask, {len(useless)} hidden (adding the premise does not make the conclusion follow), {len(unchecked)} not checked (no valid answer)", file=sys.stderr)
+with open(tally_path, encoding="utf-8") as f:
+    tally = {r["id"]: r for r in read_jsonl(f)}  # 同じ推論は、最後の集計を使う
+accepted = [e["premise"] for e in log if e["decision"] == "accept" and e["by"] == by]
+
+
+def turned_down(x, y):
+    """この推論について、ヒトがもう退けた候補。"""
+    out = set()
+    for e in log:
+        if (e["x"], e["y"]) == (x, y):
+            if e["decision"] == "none":
+                out |= {norm(o["premise"]) for o in e["options"]}
+            elif e["decision"] == "reject":
+                out.add(norm(e["proposed"]))
+    return out
+
+
+def closed(x, y):
+    return any((e["x"], e["y"]) == (x, y) and (e["decision"] == "reject_inference" or e["decision"] == "defer" and e["session"] == session)
+               for e in log)
+
+
+good, hidden = candidates(read_jsonl(sys.stdin))
+todo = {}  # 推論の id → 候補
+for c in good:
+    if not closed(c["x"], c["y"]) and norm(c["premise"]) not in turned_down(c["x"], c["y"]) | {norm(p) for p in accepted}:
+        todo.setdefault(c["id"], []).append(c)
+print(f"llint_premise_confirm: {len(todo)} inference(s) to ask; {hidden} candidate(s) hidden (not confirmed that adding the premise makes the conclusion follow)", file=sys.stderr)
 if not todo:
     sys.exit(0)
 try:
@@ -53,65 +93,112 @@ def ask(prompt):
     return line.strip()
 
 
-def record(c, decision, premise):
+def choose(labels):
+    """選択フレーム。選んだ番号(0 始まり)を返す。q で中断。"""
+    say("".join(f"  {n}  {t}\n" for n, t in enumerate(labels, 1)) + "  q  中断\n")
+    while True:
+        k = ask("番号 > ")
+        if k == "q":
+            raise KeyboardInterrupt
+        if k.isascii() and k.isdigit() and 1 <= int(k) <= len(labels):
+            return int(k) - 1
+
+
+def record(inf, decision, options, chosen=None, written=None):
     e = {"ts": datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), "session": session, "by": by, "decision": decision,
-         "premise": premise, "proposed": c["premise"], "proposer": c["proposer"], "x": c["x"], "y": c["y"]}
+         "premise": written or (chosen and chosen["premise"]), "proposed": chosen and chosen["premise"],
+         "proposer": chosen and chosen["proposer"], "x": inf["x"], "y": inf["y"],
+         "options": [{"premise": o["premise"], "proposer": o["proposer"], "alone": o.get("alone")} for o in options]}
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    log.append(e)
 
 
-def follows(c, text):
-    """直した文を足せば導けるか。答えが得られなければ None。"""
-    say("確かめています...\n")
-    ps = c["premises"] + [{"id": f"H{n}", "text": e["premise"]} for n, e in enumerate(log, 1) if e["decision"] == "accept"]
-    q = {"id": "edited", "premises": ps + [{"id": "M", "text": text}], "x": c["x"], "y": c["y"]}
-    p = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "llint_derivation_ask.sh"), model, "1"],
-                       input=json.dumps(q, ensure_ascii=False) + "\n", capture_output=True, text=True)
-    return json.loads(p.stdout)["answer"] == "導ける" if p.returncode == 0 else None
+def tool(name, args, rows):
+    p = subprocess.run([os.path.join(BIN, name), *args], capture_output=True, text=True,
+                       input="".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    return read_jsonl(p.stdout.splitlines())
 
 
-def edited(c):
+def question(c):
+    ps = c["premises"] + [{"id": f"H{n}", "text": t} for n, t in enumerate(accepted, 1)
+                          if norm(t) not in {norm(p["text"]) for p in c["premises"]}]
+    return {"id": c["id"], "premises": ps, "x": c["x"], "y": c["y"]}
+
+
+def more(c, shown):
+    """別の候補を LLM 2 つに出させ、ふるいにかける。"""
+    say("別の候補を出させています...\n")
+    q = {**question(c), "avoid": sorted(turned_down(c["x"], c["y"]) | shown)}
+    answers = tool("llint_derivation_ask.sh", [model_a, "1"], [q]) + tool("llint_derivation_ask.sh", [model_b, "1"], [q])
+    return [o for o in candidates(tool("llint_premise_screen.sh", [model_a, model_b, "2", "2"], answers))[0] if norm(o["premise"]) not in shown]
+
+
+def write(c):
     """入力フレーム。認める文を返す。None なら 1 段戻る。"""
     while True:
-        t = ask("新しい文（空行で戻る）> ")
+        t = ask("前提の文（空行で戻る）> ")
         if not t:
             return None
-        ok = follows(c, t)
-        if ok:
+        say("確かめています...\n")
+        q = question(c)
+        qs = tool("llint_derivation_repeat.sh", [times], [{**q, "premises": q["premises"] + [{"id": "M", "text": t}]}])
+        yes = sum(a["answer"] == "導ける" for m in (model_a, model_b) for a in tool("llint_derivation_ask.sh", [m, times], qs))
+        if yes == 2 * int(times):
             return t
-        say("この文を足しても、まだ導けません。\n" if ok is False else "確かめられませんでした（LLM の答えが得られない）。\n")
+        say(f"この文を足しても、導けると答えたのは {2 * int(times)} 回中 {yes} 回です。\n")
+        if choose(["それでも認める", "書き直す"]) == 0:
+            return t
+
+
+def done():
+    print("llint_premise_confirm: accepted one. Next: ask the remaining inferences again with it.", file=sys.stderr)
+    sys.exit(3)
+
+
+def ask_inference(head, options):
+    c, shown = options[0], set()
+    while True:
+        random.shuffle(options)
+        shown |= {norm(o["premise"]) for o in options}
         while True:
-            k = ask("k=それでも認める  b=文を直す > ")
-            if k == "k":
-                return t
-            if k == "b":
-                break
+            say(head)
+            labels = [o["premise"] + ("\n     （元の前提を使わず、この文だけで結論が出る。推論の言い直しかもしれない）" if o.get("alone")
+                                      else "\n     （推論の言い直しでないかは、確かめられなかった）" if "alone" not in o else "") for o in options]
+            k = choose(labels + ["どれでもない", "あとで"])
+            if k < len(options):
+                say(f"（この案を出したのは {options[k]['proposer']}）\n")
+                record(c, "accept", options, options[k])
+                done()
+            if k == len(options) + 1:
+                record(c, "defer", options)
+                return
+            say("\nどれでもないときは:\n")
+            k = choose(["別の候補を出させる", "自分で書く", "この推論は認めない", "戻る"])
+            if k == 0:
+                new = more(c, shown)
+                if new:
+                    record(c, "none", options)
+                    options = new
+                    break
+                say("別の候補は出ませんでした。\n")
+            elif k == 1:
+                t = write(c)
+                if t:
+                    record(c, "accept", options, written=t)
+                    done()
+            elif k == 2:
+                record(c, "reject_inference", options)
+                return
 
 
 try:
-    for n, c in enumerate(todo, 1):
-        say(f"\n[{n}/{len(todo)}] {c['x']}\n   → {c['y']}\n"
-            f"  いまの前提だけでは導けません。次を認めれば導けます（提案: {c['proposer']}）:\n\n    {c['premise']}\n\n")
-        if c.get("alone"):
-            say("  注意: 元の前提を使わず、この文だけで導けます。推論を言い直しただけなら、認めると結論を前提に入れることになります。\n")
-        elif "alone" not in c:
-            say("  注意: この文だけで導けてしまうか（推論の言い直しでないか）は、確かめられませんでした。\n")
-        if c.get("split"):
-            say("  注意: いまの前提で導けるかは、LLM 2 つの答えが割れています。この前提は要らないかもしれません。\n")
-        while True:
-            k = ask("a=認める  e=直して認める  r=認めない  s=保留  q=中断 > ")
-            if k in ("a", "e"):
-                t = c["premise"] if k == "a" else edited(c)
-                if t is None:
-                    continue
-                record(c, "accept", t)
-                print("llint_premise_confirm: accepted one. Next: ask the remaining inferences again with it.", file=sys.stderr)
-                sys.exit(3)
-            if k in ("r", "s"):
-                record(c, "reject" if k == "r" else "defer", c["premise"])
-                break
-            if k == "q":
-                raise KeyboardInterrupt
+    for n, (i, options) in enumerate(todo.items(), 1):
+        t = tally[i]
+        lack = f"、{t['total'] - t['answered']} 回は答えなし" if t["answered"] < t["total"] else ""
+        ask_inference(f"\n[{n}/{len(todo)}] {options[0]['x']}\n   → {options[0]['y']}\n"
+                      f"  いまの前提だけで導けると答えたのは、{t['total']} 回中 {t['yes']} 回{lack}。\n"
+                      "  足りない前提はどれですか。選ぶと、一般に成り立つ前提として署名したことになります。\n\n", options)
 except (KeyboardInterrupt, EOFError):
     print("llint_premise_confirm: interrupted. The decisions so far are in the log. Next: rerun when ready.", file=sys.stderr)
     sys.exit(1)

@@ -161,23 +161,25 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 
 結果（Sonnet と Opus、各 1 回）: 答えの分かっている対照 [examples/derivation_controls.jsonl](examples/derivation_controls.jsonl) は 8 問とも正解。記事 082 の推論 8 つは、2 つとも「導ける」とは答えなかった（足りない・導けない の内訳は 8 つのうち 2 つで割れた）。対照は AI が作ったやさしいもので、数も少ない。
 
-### 3.2 試作: 足りない前提をヒトに問う（2026-12-16、ヒトの承認）
+### 3.2 試作: 足りない前提をヒトに選んでもらう（2026-12-16、ヒトの承認）
 
-「足りない」の答えに付いた前提を、ヒトが認める・直して認める・認めない・保留で答える。認めた前提は署名付きの .wm になり、次の問いから効く。
+原則: ヒトに正解を書かせるのではなく、AI が選択肢を示し、ヒトが選ぶ。選ばれた前提は署名付きの .wm になり、次の問いから効く。
 
-- [bin/llint_premise_review.sh](bin/llint_premise_review.sh) `<wm.jsonl> <log.jsonl> <signer> <model_a> <model_b> <parallel> <work_dir>`: 下の部品をつなぐ手順。別の端末で動かす
+- [bin/llint_premise_review.sh](bin/llint_premise_review.sh) `<wm.jsonl> <log.jsonl> <signer> <model_a> <model_b> <parallel> <times> <work_dir>`: 下の部品をつなぐ手順。別の端末で動かす
   ```
   bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexpr \
-    | bin/llint_premise_review.sh examples/consultation_wait.wm.jsonl _premise_log.jsonl kisaburo_y sonnet opus 4 _review
+    | bin/llint_premise_review.sh examples/consultation_wait.wm.jsonl _premise_log.jsonl kisaburo_y sonnet opus 4 3 _review
   ```
-1. [bin/llint_premise_candidates.sh](bin/llint_premise_candidates.sh): 候補をヒトに見せる前のふるい。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「言い換えかもしれない」と印を付ける。答えるのは、提案したのとは別のモデル
-2. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 端末でヒトに問い、判断を `<log.jsonl>` に追記する。1 件認めるたびに止まり、手順の側が残りの推論を問い直す。「同じ前提か」を機械に決めさせないため
-3. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論（LLM 2 つがともに「導ける」）の候補を除く
-4. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
+1. [bin/llint_derivation_repeat.sh](bin/llint_derivation_repeat.sh) `<times>`、[bin/llint_derivation_tally.sh](bin/llint_derivation_tally.sh) `<total>`: 同じ問いを 2 つのモデルに `<times>` 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
+2. [bin/llint_premise_screen.sh](bin/llint_premise_screen.sh): 通らなかった推論の候補を、提案したのとは別のモデルでふるいにかける。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「推論の言い直しかもしれない」と印を付ける
+3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 推論 1 つを 1 画面にし、候補・どれでもない・あとで から選んでもらう。並び順は混ぜ、どの LLM の案かは選んだ後に見せる。「どれでもない」の先に、別の候補を出させる・自分で書く・この推論は認めない がある
+4. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論を除く
+5. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
 
-- 一次情報はログ（追記専用）。棄却も残るので、同じ問いは二度出ない。保留は次の回にまた出る
-- 「認める」は、その文が一般に成り立つという署名になる。その文書の中だけの仮定は保留にする
-- LLM の答えは揺れる（同じ問いに 6 回中 1 回、違う答えが出た例がある）
+- 一次情報はログ（追記専用）。見せた選択肢を、見せた順に全部残す。選ばれなかっただけの候補は、認めなかったことにはしない
+- 前提を選ぶことは、その文が一般に成り立つという署名になる。その文書の中だけの仮定なら「あとで」にする
+- 1 回の答えで決めてはいけない。関係の無い「空は青い。」を前提に足しても、6 回中 3 回「導ける」と答えた例がある
+- LLM を呼ぶ回数は多い。推論 8 つ・`<times>` 3 で、最初の判定とふるいだけで約 80 回。契約の利用上限に注意する
 
 ## 4. データ形式
 

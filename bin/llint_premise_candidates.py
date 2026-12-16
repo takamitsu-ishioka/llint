@@ -4,17 +4,25 @@
 import json
 import sys
 
-n = 0
+per_model = int(sys.argv[1])
+found = {}  # (推論, モデル) → 前提の文 → [出た回数, 答え]
 for line in sys.stdin:
     if not line.strip():
         continue
     r = json.loads(line)
     if r["answer"] != "足りない":
         continue
-    n += 1
-    cand = {"id": r["id"], "premise": r["missing"], "proposer": r["model"], "premises": r["premises"]}
-    m = {"id": "M", "text": r["missing"]}
-    for test, ps in (("with", r["premises"] + [m]), ("alone", [m])):
-        print(json.dumps({"id": f"{r['id']}/{r['model']}/{test}", "test": test, "candidate": cand,
-                          "premises": ps, "x": r["x"], "y": r["y"]}, ensure_ascii=False))
+    text = r["missing"].rstrip("。")
+    if text in {a.rstrip("。") for a in r.get("avoid", [])}:
+        continue
+    found.setdefault((r.get("of", r["id"]), r["model"]), {}).setdefault(text, [0, r])[0] += 1
+n = 0
+for (i, model), texts in found.items():
+    for k, (text, (_, r)) in enumerate(sorted(texts.items(), key=lambda t: -t[1][0])[:per_model], 1):
+        n += 1
+        cand = {"id": i, "premise": text + "。", "proposer": model, "premises": r["premises"]}
+        m = {"id": "M", "text": text}
+        for test, ps in (("with", r["premises"] + [m]), ("alone", [m])):
+            print(json.dumps({"id": f"{i}/{model}{k}/{test}", "test": test, "candidate": cand,
+                              "premises": ps, "x": r["x"], "y": r["y"]}, ensure_ascii=False))
 print(f"llint_premise_candidates: {n} candidate(s). Next: llint_derivation_ask.sh with a model other than the proposer", file=sys.stderr)
