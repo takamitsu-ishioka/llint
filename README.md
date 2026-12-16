@@ -161,6 +161,14 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 
 結果（Sonnet と Opus、各 1 回）: 答えの分かっている対照 [examples/derivation_controls.jsonl](examples/derivation_controls.jsonl) は 8 問とも正解。記事 082 の推論 8 つは、2 つとも「導ける」とは答えなかった（足りない・導けない の内訳は 8 つのうち 2 つで割れた）。対照は AI が作ったやさしいもので、数も少ない。
 
+### 3.1.4 見本の文書で続けて試す（1 コマンド）
+
+```
+bin/llint_sample_review.sh consultation_wait kisaburo_y
+```
+
+下の 3.1.5 と 3.2 を続けて行う。`q` で中断しても、同じコマンドで続きから始まる。
+
 ### 3.1.5 試作: 読み方をヒトに選んでもらう（2026-12-16、ヒトの承認）
 
 前提を問う前に、文書の読み方が 2 通り以上ある所だけを問う。読み違えたまま前提を問うと、要らない問いが出る。
