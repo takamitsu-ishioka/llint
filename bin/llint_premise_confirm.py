@@ -145,13 +145,13 @@ def more(c, shown):
 def to_question(c):
     """候補を質問に直す。もう答えの分かっていることなら None。
     いいえ の文だけで推論が導けるとは限らない。記録するのは答えたとおりの文で、足りるかどうかは後の問い直しで分かる。"""
-    key = {"premise": c["premise"], "x": c["x"], "y": c["y"], "known": accepted}
+    key = {"premise": c["premise"], "x": c["x"], "y": c["y"], "source": c.get("source"), "known": accepted}
     made = []
     if os.path.exists(made_path):
         with open(made_path, encoding="utf-8") as f:
             made = read_jsonl(f)
     for m in made:
-        if all(m[k] == v for k, v in key.items()):
+        if all(m.get(k) == v for k, v in key.items()):
             return m if m["question"] else None
     rows = tool("llint_premise_question.sh", [model_b], [key])
     if not rows:
@@ -263,7 +263,7 @@ def ask_inference(options):
 
 
 if not any(e["session"] == session for e in log):
-    say(f"\n経験で答えてください。答えは {by} の判断として記録し、本文の確認に使います。取り消しは llint_premise_retract.sh でできます。\n")
+    say(f"\n知っていることで答えてください。答えは {by} の判断として記録し、本文の確認に使います。取り消しは llint_premise_retract.sh でできます。\n")
 try:
     for options in todo.values():
         ask_inference(options)

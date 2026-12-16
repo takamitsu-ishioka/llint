@@ -214,6 +214,7 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
   - 実例: 「検査の後に残る待ちは診察の待ちだけ」を LLM 2 つが提案・確認し、ヒトも一度認めたが、会計の待ちが抜けていた。理由を渡すと、会計を含む候補が出た
 - 中断しても、答えは `<work_dir>/cache.jsonl` に残る。再開したとき、同じ問いは LLM に聞き直さない（[bin/llint_derivation_ask_cached.sh](bin/llint_derivation_ask_cached.sh)）。聞き直したいときは消す
 - 一次情報はログ（追記専用）。見せた選択肢を、見せた順に全部残す。選ばれなかっただけの候補は、認めなかったことにはしない
+- 本文が特定のもの（LLint など）の話なら、その名前のまま聞く。「ふつうの読者が日常の経験で答える質問」とだけ指示していた版では、2 つ目の見本で LLint が「文章チェックのソフト」に置き換わり、答えが本文と関係のない事実になった
 - 答えは、その文が事実だという署名になる。いつでも正しいことのように残らないよう、文の頭に「いまの多くの病院では」のような条件を付ける（会計の待ちは、後払いなら無くなる）
 - 記録する直前に、前の答えと両立するかを確かめる（[bin/llint_premise_conflict.sh](bin/llint_premise_conflict.sh)）。食い違いそうなら 2 つを並べて「同時に成り立ちますか？」と聞き、どちらを残すかはヒトが決める
   - 結果（2026-12-16）: 答えの分かっている対照 [examples/conflict_controls.jsonl](examples/conflict_controls.jsonl) 8 問を 3 回ずつ。間違った警報は 0 回。見落としは Opus が 2 回、Sonnet が 5 回。そこで 2 つのモデルに 2 回ずつ聞き、1 回でも挙がれば尋ねる
@@ -287,3 +288,4 @@ JSON Lines から S 式へ移す。見本は [examples/software_install.wm](exam
    - `embed` のしきい値 0.6 は ffmpeg の例では良いが、同じ話題の文どうしが 0.6〜0.7 になる文書では誤一致する
    - 前提だけの .wm（命題グラフなし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「前提以外に何を使ったか」は `unstated_assumption` で見る
 8. `unstated_assumption` の「X ならば Y」の側は、前提から導けるかを問うべきだが、埋め込みの近さは話題の近さで、導けるか（含意）ではない。同じ話題の長い文はどれも 0.6〜0.7 で前提に一致し、ほぼ全部「つながる」になる
+9. 接続の言葉が無い推論を拾えない。例: 「過程が再生できる形で残っている。読む人は前提が覆った瞬間を追体験できる。」（[examples/paper_benefits.md](examples/paper_benefits.md)。3 つの主張のうち、「ので」のある 2 つだけが推論になった）

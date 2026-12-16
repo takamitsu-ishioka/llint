@@ -1,6 +1,6 @@
 #!/bin/bash
 # 足りない前提の候補を、経験だけで はい・いいえ と答えられる質問に直す。前提と推論は LLM に送られる。
-# 入力(JSON Lines): premise・x・y・known(もう答えの分かっている事実の一覧)。
+# 入力(JSON Lines): premise・x・y・source(本文の段落)・known(もう答えの分かっている事実の一覧)。
 # 出力: question・statement(いいえ のときに認めたことになる文)・facts(はい の具体例)。known から答えが分かるものは question が null。
 set -euo pipefail
 
