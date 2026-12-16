@@ -12,6 +12,7 @@
 #   質問を見せている間に、どう答えても次の質問がすぐ出せるよう、答えの場合ごとに次の質問を作っておく。食い違いの確認も先に済ませる。
 #   事実を記録したら、問い直しは裏で進め、その間はほかの推論について聞く。答えたばかりの推論は、問い直しが終わるまで聞かない。
 # ログの decision: accept = 前提を認めた、none = 候補は崩れた(はい)、unknown = 分からない、reject_inference = 推論を認めない(rewrite があれば、弱めて書き直す)、
+#   same = 2 つの文は同じことを言っている(前の文だけを残す)、
 #   verdict = 事実があっても結論はこのまま(keep)か分からない(unknown)、defer = あとで。
 #   question と answer に、聞いた質問と答えを残す。
 import json
@@ -192,8 +193,19 @@ lock = threading.Lock()
 prepared = {}  # 作りかけ・作り終えた質問と、食い違いの確認
 
 
+def asked_before(now=None, answer=None):
+    """もう聞いた質問と答え。now は、いま画面に出している質問(答えの場合ごとに先読みするため)。取り消した事実の質問は、また聞いてよい。"""
+    out = {e["question"]: e["answer"] for e in log if e["by"] == by and e.get("question")}
+    for e in log:
+        if e["by"] == by and e["decision"] == "accept" and e["premise"] in gone:
+            out.pop(e.get("question"), None)
+    if now:
+        out[now] = answer
+    return [{"question": q, "answer": a} for q, a in out.items()]
+
+
 def make_question(key):
-    """候補を質問に直す。もう答えの分かっていることなら None。
+    """候補を質問に直す。もう答えの分かっていることや、前と同じ質問なら、question は null。
     いいえ の文だけで推論が導けるとは限らない。記録するのは答えたとおりの文で、足りるかどうかは問い直しで分かる。"""
     with lock:
         made = []
@@ -202,19 +214,19 @@ def make_question(key):
                 made = read_jsonl(f)
     for m in made:
         if all(m.get(k) == v for k, v in key.items()):
-            return m if m["question"] else None
+            return m
     rows = tool("llint_premise_question.sh", [model_b], [key])
     if not rows:
         return None
     with lock, open(made_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rows[0], ensure_ascii=False) + "\n")
-    return rows[0] if rows[0]["question"] else None
+    return rows[0]
 
 
-def prepare_question(c, known):
-    k = ("q", c["premise"], c["x"], c["y"], *known)
+def prepare_question(c, known, asked):
+    k = ("q", c["premise"], c["x"], c["y"], *known, *(a["question"] + a["answer"] for a in asked))
     if k not in prepared:
-        prepared[k] = pool.submit(make_question, {"premise": c["premise"], "x": c["x"], "y": c["y"], "source": c.get("source"), "known": list(known)})
+        prepared[k] = pool.submit(make_question, {"premise": c["premise"], "x": c["x"], "y": c["y"], "source": c.get("source"), "known": list(known), "asked": asked})
     return prepared[k]
 
 
@@ -222,6 +234,7 @@ def prepare_conflict(new, known):
     """LLM の見落としがあるので、2 つのモデルに 2 回ずつ聞く。"""
     k = ("c", new, *known)
     if k not in prepared:
+        prepared["s", new, *known] = pool.submit(tool, "llint_premise_same.sh", [model_b], [{"new": new, "known": list(known)}]) if known else None
         prepared[k] = [pool.submit(tool, "llint_premise_conflict.sh", [m], [{"new": new, "known": list(known)}]) for m in [model_a, model_b] * 2] if known else []
     return prepared[k]
 
@@ -231,7 +244,7 @@ def saved(text):
 
 
 def consistent(c, new):
-    """前の答えと食い違わないかを確かめ、食い違うならヒトに直してもらう。False なら、今の答えは記録しない。
+    """前の答えと同じでないか、食い違わないかを確かめ、ヒトに決めてもらう。False なら、今の答えは記録しない。
     LLM の見落としがあるので、2 つのモデルに 2 回ずつ聞き、1 回でも挙がったものを尋ねる。"""
     if not accepted:
         return True
@@ -239,6 +252,13 @@ def consistent(c, new):
     if not all(j.done() for j in jobs):
         say("前の答えと食い違わないか確かめています...\n")
     found = [r for j in jobs for r in j.result()]
+    job = prepared.get(("s", new, *accepted))
+    for old in [k for r in (job.result() if job else []) for k in r["same"]]:
+        say(f"\n前の答え: {old}\n今の答え: {new}\nこの 2 つは、同じことを言っていますか？\n")
+        if choose(["はい（前の答えだけを残す）", "いいえ", "分からない"]) == 0:
+            record(c, "same", [c], same=[new, old])
+            saved(f"「{new}」は「{old}」と同じ")
+            return False
     if not found:
         say("  確かめられませんでした。\n")
     for old in [k for k in list(accepted) if any(k in r["conflicts"] for r in found)]:
@@ -305,10 +325,16 @@ def ask_yes(c, m):
     k = choose(m["facts"] + ["ほかのこと（自分で書く）", "具体例は言わない"])
     fact = m["facts"][k] if k < len(m["facts"]) else ask("どんなことですか（空行で省く）> ") if k == len(m["facts"]) else ""
     record(c, "none", [c], reason=fact or f"{m['question']} はい", asked=asked)
-    if fact and consistent(c, fact):
+    if not fact:
+        return
+    if consistent(c, fact):
         record(c, "accept", [c], written=fact, asked=asked)
         saved(fact)
+        for x in upcoming(c):  # 自分で書いた事実は先読みできないので、結論を聞いている間に作り始める
+            prepare_question(x, accepted, asked_before())
         verdict(c, fact)
+    elif log[-1]["decision"] == "same":  # 前に認めた事実と同じなので、その事実で結論を聞く
+        verdict(c, log[-1]["same"][1])
 
 
 class Inference:
@@ -324,17 +350,22 @@ class Inference:
         return [o for o in self.options if norm(o["premise"]) not in self.shown | down]
 
 
+def upcoming(c):
+    """c の推論の次に聞く候補。問い直しを待っていない推論のうち、並びの先頭のもの。"""
+    return [x for i in sorted(todo, key=lambda i: i.touched > judge.judged) if (i.c["x"], i.c["y"]) != (c["x"], c["y"]) and not i.closed
+            for x in i.left()[:1]][:1]
+
+
 def look_ahead(inf, o, m):
     """いまの質問にどう答えても、次の質問がすぐ出せるように作っておく。"""
     prepare_conflict(m["statement"], accepted)
     rest = [x for x in inf.left() if x is not o][:1]
-    # 次に聞くのは、問い直しを待っていない推論のうち、並びの先頭のもの
-    other = [x for i in sorted(todo, key=lambda i: i.touched > judge.judged) if i is not inf and not i.closed for x in i.left()[:1]][:1]
-    for x in rest or other:  # 分からない
-        prepare_question(x, accepted)
+    other = upcoming(inf.c)
+    for x in rest or other:
+        prepare_question(x, accepted, asked_before(m["question"], "分からない"))
     for x in other:  # いいえ、はい(具体例ごと)
-        for fact in [m["statement"], *m["facts"]]:
-            prepare_question(x, [*accepted, fact])
+        for fact, answer in [(m["statement"], "いいえ"), *((f, "はい") for f in m["facts"])]:
+            prepare_question(x, [*accepted, fact], asked_before(m["question"], answer))
 
 
 def step(inf):
@@ -362,12 +393,14 @@ def step(inf):
             inf.closed = True
         return
     o = left[0]
-    job = prepare_question(o, accepted)
+    job = prepare_question(o, accepted, asked_before())
     if not job.done():
         say("\n質問を作っています...\n")
     m = job.result()
     inf.shown.add(norm(o["premise"]))
-    if not m:
+    if m and m.get("same_as"):
+        say(f"\n（前に答えた質問と同じことなので、聞きません: {m['same_as']['question']} → {m['same_as']['answer']}）\n")
+    if not m or not m["question"]:
         return
     inf.asked = True
     look_ahead(inf, o, m)
@@ -381,7 +414,7 @@ def step(inf):
     if k == 0:
         ask_yes(o, m)
     elif k == 1 and not consistent(o, m["statement"]):
-        record(o, "unknown", [o], asked={"question": m["question"], "answer": "いいえ（前の答えを残し、記録しない）"})
+        record(o, "unknown", [o], asked={"question": m["question"], "answer": "いいえ" if log[-1]["decision"] == "same" else "いいえ（前の答えを残し、記録しない）"})
     elif k == 1:
         record(o, "accept", [o], written=m["statement"], asked={"question": m["question"], "answer": "いいえ"})
         saved(m["statement"])
