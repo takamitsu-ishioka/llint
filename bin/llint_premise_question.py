@@ -6,8 +6,9 @@ import sys
 
 PROMPT = """You turn a general premise into one concrete question that an ordinary Japanese reader can answer from everyday experience with はい or いいえ, in a few seconds. The premise is a hidden assumption of a text; the reader must not be made to judge a rule.
 Ask for the counterexample: the question asks whether a situation that breaks the premise happens in reality. So はい means the premise is broken, and いいえ means it holds.
+Ask about today's reality, not about what could be arranged. statement and every fact must say under what condition they hold, at the beginning (いまの多くの病院では、 / スマホに慣れていない患者は、): nothing that could be changed by a new system or is different elsewhere may look like an eternal truth.
 question = one short plain Japanese sentence (at most 45 characters) ending with ますか？ or ですか？, about people and scenes, no abstract nouns such as 性質・依存・代替, no double negative, no hint about which answer is expected, no example of what would make the answer はい (those go to facts), never the words 前提・一般に・必ず.
-statement = exactly what a reader who answers いいえ has said: the question turned into a plain negative statement ending with 。, with the same words and nothing added.
+statement = exactly what a reader who answers いいえ has said: the question turned into a plain negative statement ending with 。, with the same words and only the condition (いまの病院では、 and the like) added.
 facts = up to 3 different facts that would make the answer はい, each a short plain Japanese statement of a real-world fact ending with 。. Only really common ones; none if there are none. Each must be understandable without the question.
 Output exactly one line of tab-separated fields and nothing else: question<TAB>statement<TAB>fact1<TAB>fact2<TAB>fact3
 If the known facts already settle the question, output only: SKIP

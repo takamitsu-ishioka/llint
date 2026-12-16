@@ -5,6 +5,8 @@
 #     → いいえ: 質問を打ち消した文(答えたとおりの文)を前提として記録する
 #     → はい: 選択フレーム(具体例 / ほかのことを書く / 具体例は言わない) → 選んだ事実を前提として記録する
 #         → 選択フレーム(それなら、本文の結論は言いすぎか: はい / いいえ / 分からない)
+#   記録する直前に、前の答えと食い違わないかを LLM 2 つに確かめさせ、食い違いそうなら:
+#     選択フレーム(同時に成り立つか: はい / いいえ / 分からない) → いいえ: 選択フレーム(前の答えを取り消すか: はい / いいえ = 今の答えを記録しない)
 # 前提を 1 つ記録したら止まる(終了コード 3)。ほかの推論の答えも変わりうるので、問い直してから続ける。
 # ログの decision: accept = 前提を認めた、none = 候補は崩れた(はい)、unknown = 分からない、reject_inference = 推論を認めない、defer = あとで。
 #   question と answer に、聞いた質問と答えを残す。
@@ -13,6 +15,7 @@ import os
 import random
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from llint_premise_log import current, retracted
@@ -167,6 +170,34 @@ def done():
     sys.exit(3)
 
 
+def consistent(c, new):
+    """前の答えと食い違わないかを確かめ、食い違うならヒトに直してもらう。False なら、今の答えは記録しない。
+    LLM の見落としがあるので、2 つのモデルに 2 回ずつ聞き、1 回でも挙がったものを尋ねる。"""
+    if not accepted:
+        return True
+    say("前の答えと食い違わないか確かめています...\n")
+    row = {"new": new, "known": accepted}
+    with ThreadPoolExecutor(4) as ex:
+        found = [r for rows in ex.map(lambda m: tool("llint_premise_conflict.sh", [m], [row]), [model_a, model_b] * 2) for r in rows]
+    if not found:
+        say("  確かめられませんでした。\n")
+    for old in [k for k in accepted if any(k in r["conflicts"] for r in found)]:
+        say(f"\n前の答え: {old}\n今の答え: {new}\nこの 2 つは、同時に成り立ちますか？\n")
+        if choose(["はい", "いいえ", "分からない"]) != 1:
+            continue
+        say("\n前の答えを取り消しますか？\n")
+        if choose(["はい", "いいえ（今の答えを記録しない）"]):
+            return False
+        was = current(log, by)[old]
+        e = {"ts": datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), "session": session, "by": by, "decision": "reject", "retract": True,
+             "reason": new, "premise": old, "proposed": old, "proposer": was["proposer"], "x": was["x"], "y": was["y"]}
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+        log.append(e)
+        say(f"  取り消しました: {old}\n")
+    return True
+
+
 def ask_yes(c, m):
     """はい(前提が崩れる)の続き。具体例を選んでもらい、結論が言いすぎかを聞く。"""
     asked = {"question": m["question"], "answer": "はい"}
@@ -174,7 +205,7 @@ def ask_yes(c, m):
     k = choose(m["facts"] + ["ほかのこと（自分で書く）", "具体例は言わない"])
     fact = m["facts"][k] if k < len(m["facts"]) else ask("どんなことですか（空行で省く）> ") if k == len(m["facts"]) else ""
     record(c, "none", [c], reason=fact or f"{m['question']} はい", asked=asked)
-    if fact:
+    if fact and consistent(c, fact):
         record(c, "accept", [c], written=fact, asked=asked)
         saved(fact)
         say(f"\nそれなら、本文の「{c['y']}」は言いすぎですか？\n")
@@ -205,6 +236,8 @@ def ask_inference(options):
                 say(f"\n  | {o.get('source') or '（本文なし）'}\n\n  確かめている所: {o['x']}\n    → {o['y']}\n\n{m['question']}\n")
             if k == 0:
                 ask_yes(o, m)
+            elif k == 1 and not consistent(o, m["statement"]):
+                record(o, "unknown", [o], asked={"question": m["question"], "answer": "いいえ（前の答えを残し、記録しない）"})
             elif k == 1:
                 record(o, "accept", [o], written=m["statement"], asked={"question": m["question"], "answer": "いいえ"})
                 saved(m["statement"])
