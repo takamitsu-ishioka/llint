@@ -49,12 +49,13 @@ def item(k, rs, body):
     return f'<li class="inf"><p class="x">{e(k[0])}</p><p class="y">{e(k[1])}</p><p class="vote">{dots(r)}</p>{body}{src}</li>'
 
 
-ok, bad, open_ = [], [], []
+ok, bad, weak, open_ = [], [], [], []
 for k, rs in rounds.items():
     r = rs[-1]
     if k in rejected:
         why = rejected[k].get("reason")
-        bad.append(item(k, rs, (f'<p class="note">あなたの答え: <strong>{e(why)}</strong></p>' if why else "") + change(rs)))
+        new = rejected[k].get("rewrite")
+        (weak if new else bad).append(item(k, rs, (f'<p>書き直す: <strong>{e(new)}</strong></p>' if new else "") + (f'<p class="note">あなたの答え: <strong>{e(why)}</strong></p>' if why else "") + change(rs)))
     elif r["passed"]:
         used = [p for p, n in sorted(r["used"].items(), key=lambda t: -t[1]) if 2 * n > r["yes"]]  # 半分より多くの答えで使われたもの
         ok.append(item(k, rs, '<p class="note">支えた前提:</p><ul>' + "".join(
@@ -85,12 +86,13 @@ ul{{margin:4px 0;padding-left:1.3em}}.list{{list-style:none;padding:0}}.inf{{bor
 .y{{font-size:19px;font-weight:700}}.y::before{{content:"→ "}}.note,.q,summary,.meta{{color:var(--sub);font-size:14px}}.q{{display:block}}.facts li{{margin:10px 0}}
 .dots i{{display:inline-block;width:12px;height:12px;border:2px solid;border-radius:50%;margin-right:3px}}.dots .on{{background:currentColor}}summary{{cursor:pointer;padding:6px 0}}
 </style></head><body><main>
-<header><h1>{e(name)}: {len(rounds)} つの推論のうち、{len(ok)} つが通り、{len(bad)} つが崩れ、{len(open_)} つが未定</h1>
+<header><h1>{e(name)}: {len(rounds)} つの推論のうち、{len(ok)} つが通り、{len(bad)} つが崩れ、{len(weak)} つが書き直し、{len(open_)} つが未定</h1>
 <p class="meta">{e(run)} の検査。答えた人: {e(by)}。丸は、AI に同じ問いを {history[-1]["total"]} 回聞いて「導ける」と答えた数。全部そろったときだけ「通った」とする。</p></header>
 {section("bad", "崩れた推論", bad, "ありません。")}
+{section("weak", "書き方を弱める推論", weak, "ありません。")}
 {section("open", "まだ決まっていない推論", open_, "ありません。")}
 {section("ok", "通った推論", ok, "ありません。")}
 <section class="facts"><h2><b>{len(here)}</b> この文書であなたが答えた事実</h2><ul>{"".join(map(fact, here))}</ul>
 {f'<details><summary>ほかの文書で答えた事実 {len(other)} 件（この判定にも使う）</summary><ul>{"".join(map(fact, other))}</ul></details>' if other else ""}</section>
 </main></body></html>""")
-print(f"llint_report_build: {len(ok)} passed, {len(bad)} rejected, {len(open_)} open, {len(facts)} fact(s). Next: open the page in a browser", file=sys.stderr)
+print(f"llint_report_build: {len(ok)} passed, {len(bad)} rejected, {len(weak)} to rewrite, {len(open_)} open, {len(facts)} fact(s). Next: open the page in a browser", file=sys.stderr)

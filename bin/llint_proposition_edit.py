@@ -7,15 +7,7 @@
 import sys
 
 from llint_records import RecordError, dump, parse_lines
-
-
-def ask(tty_in, tty_out, prompt):
-    tty_out.write(prompt)
-    tty_out.flush()
-    line = tty_in.readline()
-    if not line:
-        raise EOFError
-    return line.rstrip("\n")
+from llint_terminal import open_terminal
 
 
 def main():
@@ -30,7 +22,7 @@ def main():
         print("Next: pipe the output of llint_text_parse.sh into this command.", file=sys.stderr)
         sys.exit(2)
     try:
-        tty_in, tty_out = open("/dev/tty", encoding="utf-8"), open("/dev/tty", "w", encoding="utf-8")
+        say, ask = open_terminal()
     except OSError:
         print("llint_proposition_edit: no terminal (/dev/tty) for the dialog", file=sys.stderr)
         print("Next: run it from an interactive terminal.", file=sys.stderr)
@@ -42,18 +34,18 @@ def main():
         for n, p in enumerate(items, 1):
             outgoing = [f"  {g['id']} {g['type']} {' '.join(g['members'])}" for g in graphs.values()
                         if g["type"] != "doc" and p["id"] in g["members"]]
-            tty_out.write(f"\n[{n}/{len(items)}] {p['id']} (conf {p['conf']}): {p['text']}\n")
+            say(f"\n[{n}/{len(items)}] {p['id']} (conf {p['conf']}): {p['text']}\n")
             for o in outgoing:
-                tty_out.write(o + "\n")
+                say(o + "\n")
             while True:
-                c = ask(tty_in, tty_out, "a=採用 r=棄却 e=文言を直して採用 q=中断 > ").strip()
+                c = ask("a=採用 r=棄却 e=文言を直して採用 q=中断 > ").strip()
                 if c == "a":
                     kept[p["id"]] = p
                     break
                 if c == "r":
                     break
                 if c == "e":
-                    t = ask(tty_in, tty_out, "新しい文言（空行で戻る）> ").strip()
+                    t = ask("新しい文言（空行で戻る）> ").strip()
                     if t:
                         # 木と 5W1H は直す前の文のもの。残すと検査が古い文で行われるので捨てる
                         kept[p["id"]] = {k: v for k, v in p.items() if k not in ("tree", "w5h1")} | {"text": t}

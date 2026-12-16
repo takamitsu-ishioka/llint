@@ -208,7 +208,7 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
   ```
 1. [bin/llint_derivation_repeat.sh](bin/llint_derivation_repeat.sh) `<times>`、[bin/llint_derivation_tally.sh](bin/llint_derivation_tally.sh) `<total>`: 同じ問いを 2 つのモデルに `<times>` 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
 2. [bin/llint_premise_screen.sh](bin/llint_premise_screen.sh): 通らなかった推論の候補を、提案したのとは別のモデルでふるいにかける。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「推論の言い直しかもしれない」と印を付ける
-3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 候補を、はい・いいえ で答えられる質問に直して聞く。前提の文を見せて「一般に成り立つか」を判断させると、認知負荷が高いため（例: 「検査の後に残る待ちは診察の待ちだけである」→「病院で検査が終わった後、診察以外のことで待つことはありますか？」）。質問は反例を尋ねる形にそろえ、[bin/llint_premise_question.sh](bin/llint_premise_question.sh) が作る。「いいえ」なら答えたとおりの文を前提として記録する。「はい」なら具体例（会計の順番を待つ、など）を選んでもらって記録し、本文の結論が言いすぎかを聞く。「分からない・どちらとも言えない」「元の文章を見る」「あとで」もある
+3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 候補を、はい・いいえ で答えられる質問に直して聞く。前提の文を見せて「一般に成り立つか」を判断させると、認知負荷が高いため（例: 「検査の後に残る待ちは診察の待ちだけである」→「病院で検査が終わった後、診察以外のことで待つことはありますか？」）。質問は反例を尋ねる形にそろえ、[bin/llint_premise_question.sh](bin/llint_premise_question.sh) が作る。「いいえ」なら答えたとおりの文を前提として記録する。「はい」なら具体例（会計の順番を待つ、など）を選んでもらって記録し、文章の結論が言いすぎかを聞く。「弱めて書けば言える」を選ぶと、[bin/llint_rewrite_propose.sh](bin/llint_rewrite_propose.sh) が書き方の案（「概ね」を付ける、など）を出し、選んだものを結果の 1 枚に載せる。番号の後ろに言葉を添えると、comment として記録する。「分からない・どちらとも言えない」「元の文章を見る」「あとで」もある
 4. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論を除く
 5. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
 

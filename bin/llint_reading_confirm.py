@@ -12,6 +12,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from llint_reading import latest
+from llint_terminal import open_terminal
 
 log_path, by = sys.argv[1], sys.argv[2]
 JST = timezone(timedelta(hours=9))
@@ -25,23 +26,14 @@ print(f"llint_reading_confirm: {len(todo)} to ask", file=sys.stderr)
 if not todo:
     sys.exit(0)
 try:
-    tty_in, tty_out = open("/dev/tty", encoding="utf-8"), open("/dev/tty", "w", encoding="utf-8")
+    say, ask = open_terminal()
 except OSError:
     print("llint_reading_confirm: no terminal (/dev/tty) for the dialog\nNext: run it from an interactive terminal.", file=sys.stderr)
     sys.exit(2)
 
 
-def ask(prompt):
-    tty_out.write(prompt)
-    tty_out.flush()
-    line = tty_in.readline()
-    if not line:
-        raise EOFError
-    return line.strip()
-
-
 def choose(labels):
-    tty_out.write("".join(f"  {n}  {t}\n" for n, t in enumerate(labels, 1)) + "  q  中断\n")
+    say("".join(f"  {n}  {t}\n" for n, t in enumerate(labels, 1)) + "  q  中断\n")
     while True:
         k = ask("番号 > ")
         if k == "q":
@@ -64,7 +56,7 @@ class Later(Exception):
 def yes(s, asked, question):
     """選択フレーム。はい = True、いいえ = False、分からない = None。あとで は Later。
     文章が何を言っているかの質問なので、文章の段落を初めから見せる。"""
-    tty_out.write(f"\n{question}\n")
+    say(f"\n{question}\n")
     k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "あとで"])
     if k == 3:
         raise Later
@@ -115,7 +107,7 @@ def read(s, asked):
 try:
     for n, s in enumerate(todo, 1):
         asked = []
-        tty_out.write(f"\n[{n}/{len(todo)}] 調べている文章から:\n" + "".join(f"  | {l}\n" for l in (s.get("source") or "（段落なし）").splitlines()))
+        say(f"\n[{n}/{len(todo)}] 調べている文章から:\n" + "".join(f"  | {l}\n" for l in (s.get("source") or "（段落なし）").splitlines()))
         try:
             decision, reading = read(s, asked)
         except Later:

@@ -4,21 +4,25 @@
 #   選択フレーム(はい / いいえ / 分からない / 元の文章を見る / あとで)
 #     → いいえ: 質問を打ち消した文(答えたとおりの文)を前提として記録する
 #     → はい: 選択フレーム(具体例 / ほかのことを書く / 具体例は言わない) → 選んだ事実を前提として記録する
-#         → 選択フレーム(それなら、本文の結論は言いすぎか: はい / いいえ / 分からない)
+#         → 選択フレーム(それなら、文章の結論は言いすぎか: はい / いいえ / 弱めて書けば言える / 分からない)
+#             → 弱めて書けば言える: 選択フレーム(書き方の案 / 自分で書く / 戻る)
 #   記録する直前に、前の答えと食い違わないかを LLM 2 つに確かめさせ、食い違いそうなら:
 #     選択フレーム(同時に成り立つか: はい / いいえ / 分からない) → いいえ: 選択フレーム(前の答えを取り消すか: はい / いいえ = 今の答えを記録しない)
 # 前提を 1 つ記録したら止まる(終了コード 3)。ほかの推論の答えも変わりうるので、問い直してから続ける。
-# ログの decision: accept = 前提を認めた、none = 候補は崩れた(はい)、unknown = 分からない、reject_inference = 推論を認めない、defer = あとで。
+# ログの decision: accept = 前提を認めた、none = 候補は崩れた(はい)、unknown = 分からない、reject_inference = 推論を認めない(rewrite があれば、弱めて書き直す)、
+#   verdict = 事実があっても結論はこのまま(keep)か分からない(unknown)、defer = あとで。
 #   question と answer に、聞いた質問と答えを残す。
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from llint_premise_log import current, retracted
+from llint_terminal import open_terminal
 
 log_path, by, session, model_a, model_b, cache_path = sys.argv[1:7]
 BIN = os.path.dirname(os.path.abspath(__file__))
@@ -82,46 +86,41 @@ print(f"llint_premise_confirm: {len(todo)} inference(s) to ask; {hidden} weaker 
 if not todo:
     sys.exit(0)
 try:
-    tty_in, tty_out = open("/dev/tty", encoding="utf-8"), open("/dev/tty", "w", encoding="utf-8")
+    say, ask = open_terminal()
 except OSError:
     print("llint_premise_confirm: no terminal (/dev/tty) for the dialog", file=sys.stderr)
     print("Next: run it from an interactive terminal.", file=sys.stderr)
     sys.exit(2)
 
 
-def say(s):
-    tty_out.write(s)
-    tty_out.flush()
-
-
-def ask(prompt):
-    say(prompt)
-    line = tty_in.readline()
-    if not line:
-        raise EOFError
-    return line.strip()
+comments = []
 
 
 def choose(labels):
-    """選択フレーム。選んだ番号(0 始まり)を返す。q で中断。"""
+    """選択フレーム。選んだ番号(0 始まり)を返す。q で中断。番号の後ろに書いた言葉は、次の記録に comment として残す。"""
     say("".join(f"  {n}  {t}\n" for n, t in enumerate(labels, 1)) + "  q  中断\n")
     while True:
         k = ask("番号 > ")
         if k == "q":
             raise KeyboardInterrupt
-        if k.isascii() and k.isdigit() and 1 <= int(k) <= len(labels):
-            return int(k) - 1
+        m = re.fullmatch(r"([0-9]+)(?:[\s　]+|(?=[(（]))?(.*)", k)
+        if m and 1 <= int(m[1]) <= len(labels) and (not m[2] or not m[2][0].isdigit()):
+            if m[2]:
+                comments.append(m[2].strip("()（） "))
+            return int(m[1]) - 1
+        say(f"1 から {len(labels)} の番号か q を打ってください。番号の後ろに、空白を空けて言葉を添えてもかまいません。\n")
 
 
-def record(inf, decision, options, chosen=None, written=None, reason=None, asked=None):
+def record(inf, decision, options, chosen=None, written=None, reason=None, asked=None, **extra):
     e = {"ts": datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), "session": session, "by": by, "decision": decision,
          "premise": written or (chosen and chosen["premise"]), "proposed": chosen and chosen["premise"],
          "proposer": chosen and chosen["proposer"], "x": inf["x"], "y": inf["y"],
-         **({"reason": reason} if reason else {}), **(asked or {}),
+         **({"reason": reason} if reason else {}), **(asked or {}), **extra, **({"comment": " / ".join(comments)} if comments else {}),
          "options": [{"premise": o["premise"], "proposer": o["proposer"], "alone": o.get("alone")} for o in options]}
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(e, ensure_ascii=False) + "\n")
     log.append(e)
+    comments.clear()
 
 
 def tool(name, args, rows):
@@ -201,6 +200,43 @@ def consistent(c, new):
     return True
 
 
+def verdict(c, fact):
+    """事実を受けて、文章の結論をどうするかを聞く。推論に決着が付けば True。"""
+    say(f"\n事実: {fact}\nそれなら、文章の「{c['y']}」は言いすぎですか？\n")
+    while True:
+        k = choose(["はい（成り立たない）", "いいえ（このままでよい）", "弱めて書けば言える（「概ね」など）", "分からない"])
+        if k == 2:
+            say("書き方の案を作っています...\n")
+            rows = tool("llint_rewrite_propose.sh", [model_b], [{"x": c["x"], "y": c["y"], "fact": fact, "source": c.get("source")}])
+            texts = rows[0]["rewrites"] if rows else []
+            say("\nどの書き方にしますか。\n")
+            n = choose(texts + ["自分で書く", "戻る"])
+            text = texts[n] if n < len(texts) else ask("書き方（空行で戻る）> ") if n == len(texts) else ""
+            if not text:
+                say(f"\n文章の「{c['y']}」は言いすぎですか？\n")
+                continue
+            record(c, "reject_inference", [c], reason=fact, rewrite=text)
+            saved(f"「{c['y']}」を「{text}」に書き直す")
+            return True
+        if k == 0:
+            record(c, "reject_inference", [c], reason=fact)
+            saved(f"「{c['x']} → {c['y']}」は認めない")
+            return True
+        record(c, "verdict", [c], reason=fact, verdict=["", "keep", "", "unknown"][k])
+        return False
+
+
+def pending(c):
+    """この推論を崩しうる事実を答えたのに、結論をどうするかをまだ答えていなければ、その事実を返す。"""
+    mine = [e for e in log if e["by"] == by and (e["x"], e["y"]) == (c["x"], c["y"])]
+    for e in reversed(mine):
+        if e["decision"] in ("verdict", "reject_inference"):
+            return None
+        if e["decision"] == "accept" and e.get("answer") == "はい" and e["premise"] in accepted:
+            return e["premise"]
+    return None
+
+
 def ask_yes(c, m):
     """はい(前提が崩れる)の続き。具体例を選んでもらい、結論が言いすぎかを聞く。"""
     asked = {"question": m["question"], "answer": "はい"}
@@ -211,10 +247,7 @@ def ask_yes(c, m):
     if fact and consistent(c, fact):
         record(c, "accept", [c], written=fact, asked=asked)
         saved(fact)
-        say(f"\nそれなら、文章の「{c['y']}」は言いすぎですか？\n")
-        if choose(["はい", "いいえ", "分からない"]) == 0:
-            record(c, "reject_inference", [c], reason=fact)
-            saved(f"「{c['x']} → {c['y']}」は認めない")
+        verdict(c, fact)
         done()
 
 
@@ -268,8 +301,10 @@ def ask_inference(options):
 if not any(e["session"] == session for e in log):
     say(f"\n知っていることで答えてください。答えは {by} の判断として記録し、文章の確認に使います。取り消しは llint_premise_retract.sh でできます。\n")
 try:
-    for options in todo.values():
-        ask_inference(options)
+    for options in sorted(todo.values(), key=lambda o: not pending(o[0])):  # 結論をどうするかが未回答の推論を先に聞く
+        fact = pending(options[0])
+        if not fact or not verdict(options[0], fact):
+            ask_inference(options)
 except (KeyboardInterrupt, EOFError):
     print("llint_premise_confirm: interrupted. The answers so far are in the log. Next: rerun when ready.", file=sys.stderr)
     sys.exit(1)

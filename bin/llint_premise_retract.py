@@ -6,6 +6,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from llint_premise_log import current
+from llint_terminal import open_terminal
 
 log_path, by = sys.argv[1], sys.argv[2]
 with open(log_path, encoding="utf-8") as f:
@@ -14,20 +15,14 @@ if not now:
     print(f"llint_premise_retract: {by} has no accepted premise. Nothing to do.", file=sys.stderr)
     sys.exit(0)
 try:
-    tty_in, tty_out = open("/dev/tty", encoding="utf-8"), open("/dev/tty", "w", encoding="utf-8")
+    say, ask = open_terminal()
 except OSError:
     print("llint_premise_retract: no terminal (/dev/tty) for the dialog\nNext: run it from an interactive terminal.", file=sys.stderr)
     sys.exit(2)
 
 
-def ask(prompt):
-    tty_out.write(prompt)
-    tty_out.flush()
-    return tty_in.readline().strip()
-
-
 while True:
-    tty_out.write("\nいま認めている前提です。どれを取り消しますか。\n\n" + "".join(f"  {n}  {e['premise']}\n" for n, e in enumerate(now, 1))
+    say("\nいま認めている前提です。どれを取り消しますか。\n\n" + "".join(f"  {n}  {e['premise']}\n" for n, e in enumerate(now, 1))
                   + f"  {len(now) + 1}  どれも取り消さない\n")
     k = ask("番号 > ")
     if not (k.isascii() and k.isdigit() and 1 <= int(k) <= len(now)):
