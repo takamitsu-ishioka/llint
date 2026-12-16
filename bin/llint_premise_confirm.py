@@ -14,6 +14,8 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
+from llint_premise_log import current, retracted
+
 log_path, by, session, model_a, model_b, times, tally_path = sys.argv[1:8]
 BIN = os.path.dirname(os.path.abspath(__file__))
 JST = timezone(timedelta(hours=9))
@@ -44,12 +46,13 @@ if os.path.exists(log_path):
         log = read_jsonl(f)
 with open(tally_path, encoding="utf-8") as f:
     tally = {r["id"]: r for r in read_jsonl(f)}  # 同じ推論は、最後の集計を使う
-accepted = [e["premise"] for e in log if e["decision"] == "accept" and e["by"] == by]
+accepted = list(current(log, by))
+gone = retracted(log, by)  # 取り消した前提は、どの推論の候補にも出さない
 
 
 def turned_down(x, y):
     """この推論について、ヒトがもう退けた候補。"""
-    out = set()
+    out = {norm(p) for p in gone}
     for e in log:
         if (e["x"], e["y"]) == (x, y):
             if e["decision"] == "none":
@@ -104,10 +107,11 @@ def choose(labels):
             return int(k) - 1
 
 
-def record(inf, decision, options, chosen=None, written=None):
+def record(inf, decision, options, chosen=None, written=None, reason=None):
     e = {"ts": datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), "session": session, "by": by, "decision": decision,
          "premise": written or (chosen and chosen["premise"]), "proposed": chosen and chosen["premise"],
          "proposer": chosen and chosen["proposer"], "x": inf["x"], "y": inf["y"],
+         **({"reason": reason} if reason else {}),
          "options": [{"premise": o["premise"], "proposer": o["proposer"], "alone": o.get("alone")} for o in options]}
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(e, ensure_ascii=False) + "\n")
@@ -129,7 +133,8 @@ def question(c):
 def more(c, shown):
     """別の候補を LLM 2 つに出させ、ふるいにかける。"""
     say("別の候補を出させています...\n")
-    q = {**question(c), "avoid": sorted(turned_down(c["x"], c["y"]) | shown)}
+    q = {**question(c), "avoid": sorted(turned_down(c["x"], c["y"]) | shown),
+         "reasons": sorted({r for r in gone.values() if r} | {e["reason"] for e in log if e.get("reason") and (e["x"], e["y"]) == (c["x"], c["y"])})}
     answers = tool("llint_derivation_ask.sh", [model_a, "1"], [q]) + tool("llint_derivation_ask.sh", [model_b, "1"], [q])
     return [o for o in candidates(tool("llint_premise_screen.sh", [model_a, model_b, "2", "2"], answers))[0] if norm(o["premise"]) not in shown]
 
@@ -176,9 +181,9 @@ def ask_inference(head, options):
             say("\nどれでもないときは:\n")
             k = choose(["別の候補を出させる", "自分で書く", "この推論は認めない", "戻る"])
             if k == 0:
+                record(c, "none", options, reason=ask("違う理由（書くと、次の候補に生かす。空行で省く）> "))
                 new = more(c, shown)
                 if new:
-                    record(c, "none", options)
                     options = new
                     break
                 say("別の候補は出ませんでした。\n")
@@ -188,7 +193,7 @@ def ask_inference(head, options):
                     record(c, "accept", options, written=t)
                     done()
             elif k == 2:
-                record(c, "reject_inference", options)
+                record(c, "reject_inference", options, reason=ask("認めない理由（空行で省く）> "))
                 return
 
 

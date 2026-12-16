@@ -58,6 +58,8 @@ def ask(q):
     text += (f"\n\nX: {q['x']}" if q["x"] else "") + f"\n\nY: {q['y']}"
     if q.get("avoid"):
         text += "\n\nThe human did not choose these as the missing premise. Propose a different one, not a rewording:\n" + "\n".join(f"- {t}" for t in q["avoid"])
+    if q.get("reasons"):
+        text += "\n\nWhat the human pointed out (the missing premise must not contradict it):\n" + "\n".join(f"- {t}" for t in q["reasons"])
     note = ""
     for _ in range(3):
         p = subprocess.run(["claude", "-p", "--safe-mode", "--allowedTools", "", "--model", model,

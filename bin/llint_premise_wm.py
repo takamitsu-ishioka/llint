@@ -3,22 +3,17 @@
 import json
 import sys
 
+from llint_premise_log import current
 from llint_sexpr import leaf, node, pretty
 
 name, by = sys.argv[1], sys.argv[2]
-last, proposers = {}, []
-for line in sys.stdin:
-    if not line.strip():
-        continue
-    e = json.loads(line)
-    if e["decision"] not in ("accept", "reject") or e["by"] != by:
-        continue
-    last[e["premise"]] = e["decision"]
-    if e["decision"] == "accept":
-        who = f"AI ({e['proposer']})" if e["premise"] == e["proposed"] else by
-        if who not in proposers:
-            proposers.append(who)
-kept = [t for t, d in last.items() if d == "accept"]
+now = current([json.loads(l) for l in sys.stdin if l.strip()], by)
+proposers = []
+for e in now.values():
+    who = f"AI ({e['proposer']})" if e["premise"] == e["proposed"] else by
+    if who not in proposers:
+        proposers.append(who)
+kept = list(now)
 if not kept:
     print("llint_premise_wm: no accepted premise in the log. Next: accept one with llint_premise_confirm.sh", file=sys.stderr)
     sys.exit(1)

@@ -205,6 +205,10 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
 4. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論を除く
 5. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
 
+6. [bin/llint_premise_retract.sh](bin/llint_premise_retract.sh) `<log.jsonl> <signer>`: 認めた前提を、後から理由を書いて取り消す。.wm から外れ、次から候補にも出ない
+
+- 「違う理由」を書くと、別の候補を出させるときに LLM に渡す。理由は判断そのものと同じく、ヒトしか持っていない一次情報である
+  - 実例: 「検査の後に残る待ちは診察の待ちだけ」を LLM 2 つが提案・確認し、ヒトも一度認めたが、会計の待ちが抜けていた。理由を渡すと、会計を含む候補が出た
 - 一次情報はログ（追記専用）。見せた選択肢を、見せた順に全部残す。選ばれなかっただけの候補は、認めなかったことにはしない
 - 前提を選ぶことは、その文が一般に成り立つという署名になる。その文書の中だけの仮定なら「あとで」にする
 - 1 回の答えで決めてはいけない。関係の無い「空は青い。」を前提に足しても、6 回中 3 回「導ける」と答えた例がある
