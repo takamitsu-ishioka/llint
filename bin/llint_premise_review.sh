@@ -1,7 +1,7 @@
 #!/bin/bash
 # 文書(命題グラフ, stdin)の推論に足りない前提を LLM 2 つに挙げさせ、ヒトに端末で問い、判断をログに残す。部品をつなぐだけの手順。
 # 判定は 2 つのモデルに <times> 回ずつ聞き、全部が「導ける」のときだけ通す(答えは揺れるため)。
-# 1 件認めるたびに、残りの推論をその前提込みで問い直す。通った推論の候補は、もう問わない。
+# 1 件答えるたびに、残りの推論をその答え込みで裏で問い直す(llint_premise_judge.sh)。通った推論については、もう聞かない。
 # 作業用の表は <work_dir> に残る。LLM の答えも cache.jsonl に残り、再開したとき同じ問いは聞き直さない。.wm はログから llint_premise_wm.sh で作り直せる。
 # 問い直しごとの集計は history.jsonl に足していく(llint_report_build.sh が読む)。
 # exit code: 0 = すべて答えた、1 = 中断、2 = 誤り。
@@ -31,47 +31,14 @@ session="$(TZ=Asia/Tokyo date '+%Y-%m-%dT%H:%M:%S')"
   echo "sent to Anthropic: the premises and the inferences of the document (models: $a, $b)"
 } >&2
 
-ask() {  # $1 = モデル、$2 = 問い、$3 = 答え。一部の答えが得られなくても続ける(欠けた分は通らなかった扱い)。全滅なら止める
-  "$SCRIPT_DIR/llint_derivation_ask_cached.sh" "$w/cache.jsonl" "$1" "$par" < "$2" > "$3" \
-    || echo "$BASENAME: WARNING some questions got no valid answer from $1" >&2
-  [ -s "$3" ] || { echo "$BASENAME: $1 answered nothing. Next: check claude CLI auth/network/usage limit and rerun." >&2; return 1; }
-}
-questions() {  # 認めた前提があれば足して問いを作り、まだ通っていない推論だけを残す
-  local wms="$wm"
-  if [ -s "$log" ] && "$SCRIPT_DIR/llint_premise_wm.sh" accepted "$signer" < "$log" > "$w/accepted.wm" 2>/dev/null; then
-    printf '(LOAD ("%s"))\n(SHOW)\n' "$w/accepted.wm" | "$SCRIPT_DIR/llint_wm_serve.sh" | tail -n 1 \
-      | "$SCRIPT_DIR/llint_wm_records.sh" > "$w/accepted.wm.jsonl" 2>/dev/null
-    wms="$wm,$w/accepted.wm.jsonl"
-  fi
-  "$SCRIPT_DIR/llint_derivation_questions.sh" "$wms" doc < "$w/doc.jsonl" | "$SCRIPT_DIR/llint_premise_open.sh" "$w/tallies.jsonl"
-}
-judge() {  # いまの問いを 2 つのモデルに <times> 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
-  "$SCRIPT_DIR/llint_derivation_repeat.sh" "$times" < "$w/q" > "$w/qn"
-  ask "$a" "$w/qn" "$w/qn.a" &
-  local pid=$! rc=0
-  ask "$b" "$w/qn" "$w/qn.b" || rc=1
-  wait "$pid" || rc=1
-  [ "$rc" -eq 0 ] || exit 2
-  cat "$w/qn.a" "$w/qn.b" | "$SCRIPT_DIR/llint_derivation_tally.sh" "$((times * 2))" > "$w/tally"
-  cat "$w/tally" >> "$w/tallies.jsonl"
-  python3 -c 'import json,sys
-for l in sys.stdin: print(json.dumps({"run": sys.argv[1], **json.loads(l)}, ensure_ascii=False))' "$session" < "$w/tally" >> "$w/history.jsonl"
-}
-
 : > "$w/tallies.jsonl"
-questions > "$w/q"
-judge
+judge=("$SCRIPT_DIR/llint_premise_judge.sh" "$wm" "$log" "$signer" "$session" "$a" "$b" "$par" "$times" "$w")
+"${judge[@]}"
+[ -s "$w/q" ] || { echo "$BASENAME: no inference found in the document. Nothing to ask." >&2; exit 0; }
 cat "$w/qn.a" "$w/qn.b" | "$SCRIPT_DIR/llint_premise_screen.sh" "$w/cache.jsonl" "$a" "$b" "$par" 2 > "$w/screened"
-
-while true; do
-  rc=0
-  "$SCRIPT_DIR/llint_premise_open.sh" "$w/tallies.jsonl" < "$w/screened" \
-    | "$SCRIPT_DIR/llint_premise_confirm.sh" "$log" "$signer" "$session" "$a" "$b" "$w/cache.jsonl" || rc=$?
-  [ "$rc" -eq 3 ] || break
-  questions > "$w/q"
-  [ -s "$w/q" ] || { rc=0; break; }
-  judge
-done
+rc=0
+"$SCRIPT_DIR/llint_premise_open.sh" "$w/tallies.jsonl" < "$w/screened" \
+  | "$SCRIPT_DIR/llint_premise_confirm.sh" "$log" "$signer" "$session" "$a" "$b" "$w" "${judge[@]}" || rc=$?
 python3 -c '
 import json, sys
 t = {}

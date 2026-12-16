@@ -204,7 +204,7 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
 
 - [bin/llint_premise_review.sh](bin/llint_premise_review.sh) `<wm.jsonl> <log.jsonl> <signer> <model_a> <model_b> <parallel> <times> <work_dir>`: 下の部品をつなぐ手順。別の端末で動かす
   ```
-  bin/llint_premise_review.sh examples/consultation_wait.wm.jsonl _premise_log.jsonl kisaburo_y sonnet opus 4 3 _review < _review/chosen.jsonl
+  bin/llint_premise_review.sh examples/consultation_wait.wm.jsonl _premise_log.jsonl kisaburo_y sonnet opus 8 3 _review < _review/chosen.jsonl
   ```
 1. [bin/llint_derivation_repeat.sh](bin/llint_derivation_repeat.sh) `<times>`、[bin/llint_derivation_tally.sh](bin/llint_derivation_tally.sh) `<total>`: 同じ問いを 2 つのモデルに `<times>` 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
 2. [bin/llint_premise_screen.sh](bin/llint_premise_screen.sh): 通らなかった推論の候補を、提案したのとは別のモデルでふるいにかける。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「推論の言い直しかもしれない」と印を付ける
@@ -216,6 +216,7 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
 
 - 「はい」の具体例は、ほかの質問を考えるときに LLM に渡す。具体例は判断そのものと同じく、ヒトしか持っていない一次情報である
   - 実例: 「検査の後に残る待ちは診察の待ちだけ」を LLM 2 つが提案・確認し、ヒトも一度認めたが、会計の待ちが抜けていた。理由を渡すと、会計を含む候補が出た
+- 時間がかかるのは LLM の返事待ちで、Python の処理は 1 回 0.1 秒に満たない。そこで、質問を見せている間に、どう答えた場合の次の質問も作っておき、全推論の問い直し（[bin/llint_premise_judge.sh](bin/llint_premise_judge.sh)）は裏で進める。論文の見本では、答えてから次の画面までが最大 3.6 秒になった（2026-12-16。前の版は 20 秒前後）
 - 中断しても、答えは `<work_dir>/cache.jsonl` に残る。再開したとき、同じ問いは LLM に聞き直さない（[bin/llint_derivation_ask_cached.sh](bin/llint_derivation_ask_cached.sh)）。聞き直したいときは消す
 - 一次情報はログ（追記専用）。見せた選択肢を、見せた順に全部残す。選ばれなかっただけの候補は、認めなかったことにはしない
 - 本文が特定のもの（LLint など）の話なら、その名前のまま聞く。「ふつうの読者が日常の経験で答える質問」とだけ指示していた版では、2 つ目の見本で LLint が「文章チェックのソフト」に置き換わり、答えが本文と関係のない事実になった

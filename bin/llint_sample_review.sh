@@ -40,7 +40,7 @@ touch _reading_log.jsonl
 bin/llint_reading_apply.sh _reading_log.jsonl "$signer" < "$w/read.jsonl" > "$w/chosen.jsonl"
 rc=0
 echo "$BASENAME: step 2/2 premises (choices go to _premise_log.jsonl, signer: $signer). The first question takes a minute or two" >&2
-bin/llint_premise_review.sh "examples/$name.wm.jsonl" _premise_log.jsonl "$signer" sonnet opus 4 3 "$w" < "$w/chosen.jsonl" || rc=$?
+bin/llint_premise_review.sh "examples/$name.wm.jsonl" _premise_log.jsonl "$signer" sonnet opus 8 3 "$w" < "$w/chosen.jsonl" || rc=$?
 if [ -s "$w/history.jsonl" ] && [ -f _premise_log.jsonl ]; then
   bin/llint_report_build.sh "$title" _premise_log.jsonl "$signer" "$w/history.jsonl" > "$w/report.html"
   echo "$BASENAME: the result is in $w/report.html. Next: (cd $PWD/$w && explorer.exe report.html)" >&2

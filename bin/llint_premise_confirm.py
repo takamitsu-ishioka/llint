@@ -8,7 +8,9 @@
 #             → 弱めて書けば言える: 選択フレーム(書き方の案 / 自分で書く / 戻る)
 #   記録する直前に、前の答えと食い違わないかを LLM 2 つに確かめさせ、食い違いそうなら:
 #     選択フレーム(同時に成り立つか: はい / いいえ / 分からない) → いいえ: 選択フレーム(前の答えを取り消すか: はい / いいえ = 今の答えを記録しない)
-# 前提を 1 つ記録したら止まる(終了コード 3)。ほかの推論の答えも変わりうるので、問い直してから続ける。
+# 待たせない工夫(並列: 待つ必要のないものを待たない):
+#   質問を見せている間に、どう答えても次の質問がすぐ出せるよう、答えの場合ごとに次の質問を作っておく。食い違いの確認も先に済ませる。
+#   事実を記録したら、問い直しは裏で進め、その間はほかの推論について聞く。答えたばかりの推論は、問い直しが終わるまで聞かない。
 # ログの decision: accept = 前提を認めた、none = 候補は崩れた(はい)、unknown = 分からない、reject_inference = 推論を認めない(rewrite があれば、弱めて書き直す)、
 #   verdict = 事実があっても結論はこのまま(keep)か分からない(unknown)、defer = あとで。
 #   question と answer に、聞いた質問と答えを残す。
@@ -18,13 +20,16 @@ import random
 import re
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from llint_premise_log import current, retracted
 from llint_terminal import open_terminal
 
-log_path, by, session, model_a, model_b, cache_path = sys.argv[1:7]
+log_path, by, session, model_a, model_b, work_dir = sys.argv[1:7]
+judge_cmd = sys.argv[7:]
+cache_path, tallies_path, made_path = (os.path.join(work_dir, f) for f in ("cache.jsonl", "tallies.jsonl", "questions.jsonl"))
 BIN = os.path.dirname(os.path.abspath(__file__))
 JST = timezone(timedelta(hours=9))
 
@@ -55,7 +60,6 @@ log = []
 if os.path.exists(log_path):
     with open(log_path, encoding="utf-8") as f:
         log = read_jsonl(f)
-made_path = os.path.join(os.path.dirname(cache_path) or ".", "questions.jsonl")  # 作った質問の控え(二次情報)
 accepted = list(current(log, by))
 gone = retracted(log, by)  # 取り消した前提は、どの推論の候補にも出さない
 
@@ -111,6 +115,43 @@ def choose(labels):
         say(f"1 から {len(labels)} の番号か q を打ってください。番号の後ろに、空白を空けて言葉を添えてもかまいません。\n")
 
 
+def facts_changed(start=True):
+    """認めている事実が変わった。一覧を作り直し、裏で問い直す。"""
+    accepted[:] = current(log, by)
+    gone.clear()
+    gone.update(retracted(log, by))
+    judge.wanted += 1
+    if start:
+        judge.poll()
+
+
+class Judge:
+    """裏での問い直し。一度に 1 つだけ動かし、動いている間に増えた事実は、次の 1 回でまとめて問い直す。"""
+
+    def __init__(self):
+        self.wanted = self.judged = self.started = 0  # 事実が変わった回数で数える
+        self.proc = None
+
+    def poll(self):
+        if self.proc and self.proc.poll() is not None:
+            if self.proc.returncode:
+                say(f"  問い直しに失敗しました（{work_dir}/judge.log）。答えは残っています。\n")
+            self.proc, self.judged = None, self.started
+        if not self.proc and self.judged < self.wanted:
+            self.started = self.wanted
+            with open(os.path.join(work_dir, "judge.log"), "a", encoding="utf-8") as f:
+                self.proc = subprocess.Popen(judge_cmd, stdin=subprocess.DEVNULL, stdout=f, stderr=f)
+
+    def wait(self, until):
+        self.poll()
+        while self.judged < until:
+            self.proc.wait()
+            self.poll()
+
+
+judge = Judge()
+
+
 def record(inf, decision, options, chosen=None, written=None, reason=None, asked=None, **extra):
     e = {"ts": datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), "session": session, "by": by, "decision": decision,
          "premise": written or (chosen and chosen["premise"]), "proposed": chosen and chosen["premise"],
@@ -121,6 +162,8 @@ def record(inf, decision, options, chosen=None, written=None, reason=None, asked
         f.write(json.dumps(e, ensure_ascii=False) + "\n")
     log.append(e)
     comments.clear()
+    if decision == "accept":
+        facts_changed()
 
 
 def tool(name, args, rows):
@@ -144,32 +187,47 @@ def more(c, shown):
     return [o for o in candidates(tool("llint_premise_screen.sh", [cache_path, model_a, model_b, "2", "2"], answers))[0] if norm(o["premise"]) not in shown]
 
 
-def to_question(c):
+pool = ThreadPoolExecutor(8)
+lock = threading.Lock()
+prepared = {}  # 作りかけ・作り終えた質問と、食い違いの確認
+
+
+def make_question(key):
     """候補を質問に直す。もう答えの分かっていることなら None。
-    いいえ の文だけで推論が導けるとは限らない。記録するのは答えたとおりの文で、足りるかどうかは後の問い直しで分かる。"""
-    key = {"premise": c["premise"], "x": c["x"], "y": c["y"], "source": c.get("source"), "known": accepted}
-    made = []
-    if os.path.exists(made_path):
-        with open(made_path, encoding="utf-8") as f:
-            made = read_jsonl(f)
+    いいえ の文だけで推論が導けるとは限らない。記録するのは答えたとおりの文で、足りるかどうかは問い直しで分かる。"""
+    with lock:
+        made = []
+        if os.path.exists(made_path):
+            with open(made_path, encoding="utf-8") as f:
+                made = read_jsonl(f)
     for m in made:
         if all(m.get(k) == v for k, v in key.items()):
             return m if m["question"] else None
     rows = tool("llint_premise_question.sh", [model_b], [key])
     if not rows:
         return None
-    with open(made_path, "a", encoding="utf-8") as f:
+    with lock, open(made_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rows[0], ensure_ascii=False) + "\n")
     return rows[0] if rows[0]["question"] else None
 
 
+def prepare_question(c, known):
+    k = ("q", c["premise"], c["x"], c["y"], *known)
+    if k not in prepared:
+        prepared[k] = pool.submit(make_question, {"premise": c["premise"], "x": c["x"], "y": c["y"], "source": c.get("source"), "known": list(known)})
+    return prepared[k]
+
+
+def prepare_conflict(new, known):
+    """LLM の見落としがあるので、2 つのモデルに 2 回ずつ聞く。"""
+    k = ("c", new, *known)
+    if k not in prepared:
+        prepared[k] = [pool.submit(tool, "llint_premise_conflict.sh", [m], [{"new": new, "known": list(known)}]) for m in [model_a, model_b] * 2] if known else []
+    return prepared[k]
+
+
 def saved(text):
     say(f"  記録しました: {text}\n")
-
-
-def done():
-    print("llint_premise_confirm: recorded one. Next: ask the remaining inferences again with it.", file=sys.stderr)
-    sys.exit(3)
 
 
 def consistent(c, new):
@@ -177,13 +235,13 @@ def consistent(c, new):
     LLM の見落としがあるので、2 つのモデルに 2 回ずつ聞き、1 回でも挙がったものを尋ねる。"""
     if not accepted:
         return True
-    say("前の答えと食い違わないか確かめています...\n")
-    row = {"new": new, "known": accepted}
-    with ThreadPoolExecutor(4) as ex:
-        found = [r for rows in ex.map(lambda m: tool("llint_premise_conflict.sh", [m], [row]), [model_a, model_b] * 2) for r in rows]
+    jobs = prepare_conflict(new, accepted)
+    if not all(j.done() for j in jobs):
+        say("前の答えと食い違わないか確かめています...\n")
+    found = [r for j in jobs for r in j.result()]
     if not found:
         say("  確かめられませんでした。\n")
-    for old in [k for k in accepted if any(k in r["conflicts"] for r in found)]:
+    for old in [k for k in list(accepted) if any(k in r["conflicts"] for r in found)]:
         say(f"\n前の答え: {old}\n今の答え: {new}\nこの 2 つは、同時に成り立ちますか？\n")
         if choose(["はい", "いいえ", "分からない"]) != 1:
             continue
@@ -196,6 +254,7 @@ def consistent(c, new):
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
         log.append(e)
+        facts_changed(start=False)  # すぐ後に今の答えを記録するので、問い直しはそのときにまとめる
         say(f"  取り消しました: {old}\n")
     return True
 
@@ -240,6 +299,8 @@ def pending(c):
 def ask_yes(c, m):
     """はい(前提が崩れる)の続き。具体例を選んでもらい、結論が言いすぎかを聞く。"""
     asked = {"question": m["question"], "answer": "はい"}
+    for f in m["facts"]:
+        prepare_conflict(f, accepted)
     say("\nそれは、たとえばどれですか。\n")
     k = choose(m["facts"] + ["ほかのこと（自分で書く）", "具体例は言わない"])
     fact = m["facts"][k] if k < len(m["facts"]) else ask("どんなことですか（空行で省く）> ") if k == len(m["facts"]) else ""
@@ -248,64 +309,121 @@ def ask_yes(c, m):
         record(c, "accept", [c], written=fact, asked=asked)
         saved(fact)
         verdict(c, fact)
-        done()
 
 
-def ask_inference(options):
-    """推論 1 つ。質問を 1 つずつ聞く。"""
-    c, shown, asked, tries = options[0], set(), False, 0
-    while True:
+class Inference:
+    def __init__(self, options):
         random.shuffle(options)
-        options.sort(key=lambda o: bool(o.get("alone")))  # 推論の言い直しかもしれない候補は後にする
-        for o in options:
-            shown.add(norm(o["premise"]))
-            say("\n質問を作っています...\n")
-            m = to_question(o)
-            if not m:
-                continue
-            asked = True
-            say(f"\n{m['question']}\n")
-            while True:
-                k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "元の文章を見る", "あとで"])
-                if k != 3:
-                    break
-                say(f"\n  | {o.get('source') or '（段落なし）'}\n\n  確かめている所: {o['x']}\n    → {o['y']}\n\n{m['question']}\n")
-            if k == 0:
-                ask_yes(o, m)
-            elif k == 1 and not consistent(o, m["statement"]):
-                record(o, "unknown", [o], asked={"question": m["question"], "answer": "いいえ（前の答えを残し、記録しない）"})
-            elif k == 1:
-                record(o, "accept", [o], written=m["statement"], asked={"question": m["question"], "answer": "いいえ"})
-                saved(m["statement"])
-                done()
-            elif k == 2:
-                record(o, "unknown", [o], asked={"question": m["question"], "answer": "分からない"})
-            else:
-                record(o, "defer", [o])
-                return
-        tries += 1
+        self.options = sorted(options, key=lambda o: bool(o.get("alone")))  # 推論の言い直しかもしれない候補は後にする
+        self.c = options[0]
+        self.shown, self.asked, self.tries, self.closed = set(), False, 0, False
+        self.touched = 0  # 最後に事実を答えたときの judge.wanted。問い直しがここに追いつくまでは聞かない
+
+    def left(self):
+        down = turned_down(self.c["x"], self.c["y"]) | {norm(p) for p in accepted}
+        return [o for o in self.options if norm(o["premise"]) not in self.shown | down]
+
+
+def look_ahead(inf, o, m):
+    """いまの質問にどう答えても、次の質問がすぐ出せるように作っておく。"""
+    prepare_conflict(m["statement"], accepted)
+    rest = [x for x in inf.left() if x is not o][:1]
+    # 次に聞くのは、問い直しを待っていない推論のうち、並びの先頭のもの
+    other = [x for i in sorted(todo, key=lambda i: i.touched > judge.judged) if i is not inf and not i.closed for x in i.left()[:1]][:1]
+    for x in rest or other:  # 分からない
+        prepare_question(x, accepted)
+    for x in other:  # いいえ、はい(具体例ごと)
+        for fact in [m["statement"], *m["facts"]]:
+            prepare_question(x, [*accepted, fact])
+
+
+def step(inf):
+    """推論 1 つについて、質問を 1 つ聞く。"""
+    c = inf.c
+    fact = pending(c)
+    if fact and verdict(c, fact):
+        inf.closed = True
+        return
+    left = inf.left()
+    if not left:
+        inf.tries += 1
         # まだ何も聞いていなければ、黙って 1 度だけ作り直す。聞いた後は、続けるかをヒトが決める
-        if asked:
+        if inf.asked:
             say(f"\n文章の「{c['y']}」について、ほかの質問を作りますか？\n")
-        if choose(["はい", "いいえ"]) if asked else tries > 1:
-            record(c, "defer", options)
+        if choose(["はい", "いいえ"]) if inf.asked else inf.tries > 1:
+            record(c, "defer", inf.options)
+            inf.closed = True
             return
-        options = more(c, shown)
-        if not options:
-            if asked:
+        inf.options = more(c, inf.shown)
+        if not inf.options:
+            if inf.asked:
                 say("ほかの質問は作れませんでした。\n")
             record(c, "defer", [])
-            return
+            inf.closed = True
+        return
+    o = left[0]
+    job = prepare_question(o, accepted)
+    if not job.done():
+        say("\n質問を作っています...\n")
+    m = job.result()
+    inf.shown.add(norm(o["premise"]))
+    if not m:
+        return
+    inf.asked = True
+    look_ahead(inf, o, m)
+    say(f"\n{m['question']}\n")
+    while True:
+        k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "元の文章を見る", "あとで"])
+        if k != 3:
+            break
+        say(f"\n  | {o.get('source') or '（段落なし）'}\n\n  確かめている所: {o['x']}\n    → {o['y']}\n\n{m['question']}\n")
+    before = judge.wanted
+    if k == 0:
+        ask_yes(o, m)
+    elif k == 1 and not consistent(o, m["statement"]):
+        record(o, "unknown", [o], asked={"question": m["question"], "answer": "いいえ（前の答えを残し、記録しない）"})
+    elif k == 1:
+        record(o, "accept", [o], written=m["statement"], asked={"question": m["question"], "answer": "いいえ"})
+        saved(m["statement"])
+    elif k == 2:
+        record(o, "unknown", [o], asked={"question": m["question"], "answer": "分からない"})
+    else:
+        record(o, "defer", [o])
+        inf.closed = True
+    if judge.wanted > before:
+        inf.touched = judge.wanted
+    inf.closed |= closed(c["x"], c["y"])
+
+
+def finish(code, message):
+    """答えを反映し終えてから終わる。作りかけの質問は待たない。"""
+    try:
+        if judge.judged < judge.wanted:
+            say("最後の答えを反映しています（待たずに終えるなら Ctrl+C）...\n")
+            judge.wait(judge.wanted)
+    except KeyboardInterrupt:
+        judge.proc.terminate()
+    print(message, file=sys.stderr, flush=True)
+    os._exit(code)
 
 
 if not any(e["session"] == session for e in log):
     say(f"\n知っていることで答えてください。答えは {by} の判断として記録し、文章の確認に使います。取り消しは llint_premise_retract.sh でできます。\n")
+todo = sorted(map(Inference, todo.values()), key=lambda i: not pending(i.c))  # 結論をどうするかが未回答の推論を先に聞く
 try:
-    for options in sorted(todo.values(), key=lambda o: not pending(o[0])):  # 結論をどうするかが未回答の推論を先に聞く
-        fact = pending(options[0])
-        if not fact or not verdict(options[0], fact):
-            ask_inference(options)
+    while True:
+        judge.poll()
+        with open(tallies_path, encoding="utf-8") as f:
+            passed = {(r["x"], r["y"]) for l in f if l.endswith("\n") for r in [json.loads(l)] if r["passed"]}
+        live = [i for i in todo if not i.closed and (i.c["x"], i.c["y"]) not in passed]
+        ready = [i for i in live if i.touched <= judge.judged]
+        if ready:
+            step(ready[0])
+        elif live:
+            say("\n答えを反映しています...\n")
+            judge.wait(min(i.touched for i in live))
+        else:
+            break
 except (KeyboardInterrupt, EOFError):
-    print("llint_premise_confirm: interrupted. The answers so far are in the log. Next: rerun when ready.", file=sys.stderr)
-    sys.exit(1)
-print("llint_premise_confirm: all asked.", file=sys.stderr)
+    finish(1, "llint_premise_confirm: interrupted. The answers so far are in the log. Next: rerun when ready.")
+finish(0, "llint_premise_confirm: all asked.")
