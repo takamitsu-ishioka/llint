@@ -20,7 +20,7 @@ n = 0
 for (i, model), texts in found.items():
     for k, (text, (_, r)) in enumerate(sorted(texts.items(), key=lambda t: -t[1][0])[:per_model], 1):
         n += 1
-        cand = {"id": i, "premise": text + "。", "proposer": model, "premises": r["premises"]}
+        cand = {"id": i, "premise": text + "。", "proposer": model, "premises": r["premises"], "source": r.get("source")}
         m = {"id": "M", "text": text}
         for test, ps in (("with", r["premises"] + [m]), ("alone", [m])):
             print(json.dumps({"id": f"{i}/{model}{k}/{test}", "test": test, "candidate": cand,

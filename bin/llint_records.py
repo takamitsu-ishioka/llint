@@ -10,6 +10,7 @@
 #     w5h1(省略可): 5W1H の構造。キーは who/what/when/where/why/how のうち必要なものだけ。値は文字列。
 #     when には時だけでなく条件(「〜の場合」)も入れる。text は人間が読むための文のまま残す
 #     tree(省略可): 命題の語のまとまりの木(S 式の文字列、形式は llint_sexpr.py)。主要部は右端
+#     source(省略可): {"before": 前の段落, "text": 命題のある段落}。本文のまま。ヒトに問うときに見せる(llint_source_attach.sh)
 #   {"kind": "graph", "id": "...", "type": "<GRAPH_TYPES>", "members": ["<id>", ...]}   命題グラフ
 #     supports    [前提, 結論]  前提が結論を支える。因果(ので)と論理的帰結(ならば)を区別しない。両者は
 #                 矢印の時間軸に対する角度の違いにすぎず、現実に角度 90°(時間を含まない純粋な論理)の例はほぼ無い
@@ -75,6 +76,8 @@ def parse_lines(lines, source):
                     raise RecordError(f"{at}: w5h1 must map {'/'.join(W5H1_KEYS)} to non-empty strings")
                 if frame:
                     props[rid]["w5h1"] = {k: frame[k] for k in W5H1_KEYS if k in frame}
+            if r.get("source"):
+                props[rid]["source"] = r["source"]
             tree = r.get("tree")
             if tree is not None:
                 try:

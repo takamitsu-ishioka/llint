@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-from llint_reading import sites
+from llint_reading import sites, source
 from llint_records import RecordError, parse_lines
 
 PROMPT = """You get the sentences of a Japanese document, then one clause of it and a demonstrative in that clause.
@@ -39,5 +39,6 @@ for s in sites(props, graphs):
         else:
             s["options"].append({"reading": out[0], "label": out[0]})
     n += 1
+    s["source"] = source(props, s, graphs)
     print(json.dumps(s, ensure_ascii=False))
 print(f"llint_reading_questions: {n} to ask, {same} demonstrative(s) read the same by {model}. Next: llint_reading_confirm.sh", file=sys.stderr)

@@ -57,6 +57,13 @@ def sites(props, graphs):
                        "text": f"「{p['text']}」の「{word}」", "options": [{"reading": to, "label": to}]}
 
 
+def source(props, s, graphs):
+    """問いに添える本文。指示語は前の段落を指すこともあるので、前の段落も付ける。"""
+    i = s["prop"] if s["kind"] == "ref" else graphs[s["graph"] if s["kind"] == "procedure" else s["graphs"][0]]["members"][1]
+    src = props[i].get("source")
+    return src and "\n".join(t for t in ([src["before"]] if s["kind"] == "ref" else []) + [src["text"]] if t)
+
+
 def latest(log, by):
     """ヒトの選択のうち、最後のもの。key → reading(あとで・どれでもない は入れない)。"""
     return {tuple(e["key"]): e["reading"] for e in log if e["by"] == by and e["decision"] == "choose"}

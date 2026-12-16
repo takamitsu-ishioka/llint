@@ -123,7 +123,7 @@ def tool(name, args, rows):
 def question(c):
     ps = c["premises"] + [{"id": f"H{n}", "text": t} for n, t in enumerate(accepted, 1)
                           if norm(t) not in {norm(p["text"]) for p in c["premises"]}]
-    return {"id": c["id"], "premises": ps, "x": c["x"], "y": c["y"]}
+    return {"id": c["id"], "premises": ps, "x": c["x"], "y": c["y"], "source": c.get("source")}
 
 
 def more(c, shown):
@@ -196,7 +196,7 @@ try:
     for n, (i, options) in enumerate(todo.items(), 1):
         t = tally[i]
         lack = f"、{t['total'] - t['answered']} 回は答えなし" if t["answered"] < t["total"] else ""
-        ask_inference(f"\n[{n}/{len(todo)}] {options[0]['x']}\n   → {options[0]['y']}\n"
+        ask_inference(f"\n[{n}/{len(todo)}] 本文:\n  | {options[0].get('source') or '（本文なし）'}\n\n{options[0]['x']}\n   → {options[0]['y']}\n"
                       f"  いまの前提だけで導けると答えたのは、{t['total']} 回中 {t['yes']} 回{lack}。\n"
                       "  足りない前提はどれですか。選ぶと、一般に成り立つ前提として署名したことになります。\n\n", options)
 except (KeyboardInterrupt, EOFError):

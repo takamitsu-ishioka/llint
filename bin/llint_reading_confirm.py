@@ -58,7 +58,8 @@ try:
     for n, s in enumerate(todo, 1):
         random.shuffle(s["options"])
         while True:
-            tty_out.write(f"\n[{n}/{len(todo)}] {s['text']}\n  {ASK[s['kind']]}\n\n")
+            src = "".join(f"  | {l}\n" for l in (s.get("source") or "（本文なし）").splitlines())
+            tty_out.write(f"\n[{n}/{len(todo)}] 本文:\n{src}\n{s['text']}\n  {ASK[s['kind']]}\n\n")
             k = choose([o["label"] for o in s["options"]] + ["どれでもない", "あとで"]) - len(s["options"])
             if k < 0:
                 record(s, "choose", s["options"][k]["reading"])

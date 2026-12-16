@@ -39,10 +39,16 @@ try:
                 return f"「{parts[0]}」ならば「{parts[1]}」"
             return (" かつ " if g["type"] == "and" else f" {g['type']} ").join(f"「{p}」" for p in parts)
 
+        def source(i):
+            """結論の命題がある段落。ヒトに見せるためのもので、LLM には渡さない。"""
+            while i in graphs:
+                i = graphs[i]["members"][-1]
+            return props[i].get("source", {}).get("text")
+
         for g in graphs.values():
             if g["type"] == "supports":
                 a, b = g["members"]
-                out.append({"id": f"{a}->{b}", "premises": premises, "x": show(a), "y": show(b)})
+                out.append({"id": f"{a}->{b}", "premises": premises, "x": show(a), "y": show(b), "source": source(b)})
 except (RecordError, OSError, KeyError, json.JSONDecodeError) as ex:
     print(f"llint_derivation_questions: {ex}", file=sys.stderr)
     print("Next: fix the input, then rerun.", file=sys.stderr)

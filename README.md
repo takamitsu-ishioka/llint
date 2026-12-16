@@ -167,11 +167,13 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 
 ```
 mkdir -p _review
-bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexpr > _review/read.jsonl
+bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexpr \
+  | bin/llint_source_attach.sh examples/consultation_wait.md > _review/read.jsonl
 bin/llint_reading_questions.sh opus < _review/read.jsonl | bin/llint_reading_confirm.sh _reading_log.jsonl kisaburo_y
 bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > _review/chosen.jsonl
 ```
 
+0. [bin/llint_source_attach.sh](bin/llint_source_attach.sh) `<document.md>`: 命題に、本文の段落を付ける。問いと一緒に画面に出す。切り出した文だけでは、ヒトは判断できない
 1. [bin/llint_reading_questions.sh](bin/llint_reading_questions.sh) `<model>`: 次の 3 種類を拾う
    - 「A たら B」は、手順か推論か。手順なら前提を問わない
    - 同じ結論に前提が 2 つ付く所は、並列・そろって 1 つ・鎖のどれか
