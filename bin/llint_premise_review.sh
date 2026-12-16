@@ -2,7 +2,7 @@
 # 文書(命題グラフ, stdin)の推論に足りない前提を LLM 2 つに挙げさせ、ヒトに端末で問い、判断をログに残す。部品をつなぐだけの手順。
 # 判定は 2 つのモデルに <times> 回ずつ聞き、全部が「導ける」のときだけ通す(答えは揺れるため)。
 # 1 件認めるたびに、残りの推論をその前提込みで問い直す。通った推論の候補は、もう問わない。
-# 作業用の表は <work_dir> に残る。.wm はログから llint_premise_wm.sh で作り直せる。
+# 作業用の表は <work_dir> に残る。LLM の答えも cache.jsonl に残り、再開したとき同じ問いは聞き直さない。.wm はログから llint_premise_wm.sh で作り直せる。
 # exit code: 0 = すべて答えた、1 = 中断、2 = 誤り。
 set -euo pipefail
 
@@ -31,7 +31,7 @@ session="$(TZ=Asia/Tokyo date '+%Y-%m-%dT%H:%M:%S')"
 } >&2
 
 ask() {  # $1 = モデル、$2 = 問い、$3 = 答え。一部の答えが得られなくても続ける(欠けた分は通らなかった扱い)。全滅なら止める
-  "$SCRIPT_DIR/llint_derivation_ask.sh" "$1" "$par" < "$2" > "$3" \
+  "$SCRIPT_DIR/llint_derivation_ask_cached.sh" "$w/cache.jsonl" "$1" "$par" < "$2" > "$3" \
     || echo "$BASENAME: WARNING some questions got no valid answer from $1" >&2
   [ -s "$3" ] || { echo "$BASENAME: $1 answered nothing. Next: check claude CLI auth/network/usage limit and rerun." >&2; return 1; }
 }
@@ -57,12 +57,12 @@ judge() {  # いまの問いを 2 つのモデルに <times> 回ずつ聞き、�
 : > "$w/tallies.jsonl"
 questions > "$w/q"
 judge
-cat "$w/qn.a" "$w/qn.b" | "$SCRIPT_DIR/llint_premise_screen.sh" "$a" "$b" "$par" 2 > "$w/screened"
+cat "$w/qn.a" "$w/qn.b" | "$SCRIPT_DIR/llint_premise_screen.sh" "$w/cache.jsonl" "$a" "$b" "$par" 2 > "$w/screened"
 
 while true; do
   rc=0
   "$SCRIPT_DIR/llint_premise_open.sh" "$w/tallies.jsonl" < "$w/screened" \
-    | "$SCRIPT_DIR/llint_premise_confirm.sh" "$log" "$signer" "$session" "$a" "$b" "$times" "$w/tallies.jsonl" || rc=$?
+    | "$SCRIPT_DIR/llint_premise_confirm.sh" "$log" "$signer" "$session" "$a" "$b" "$times" "$w/tallies.jsonl" "$w/cache.jsonl" || rc=$?
   [ "$rc" -eq 3 ] || break
   questions > "$w/q"
   [ -s "$w/q" ] || { rc=0; break; }

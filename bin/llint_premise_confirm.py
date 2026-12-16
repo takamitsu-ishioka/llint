@@ -1,8 +1,9 @@
 # 通っていない推論(stdin のふるい済みの候補)を 1 つずつ端末に出し、足りない前提をヒトに選ばせる。llint_premise_confirm.sh から呼ばれる。
 # 階層化入力モデル:
 #   選択フレーム(候補 / どれでもない / あとで)
-#     → どれでもない: 選択フレーム(別の候補を出させる / 自分で書く / この推論は認めない / 戻る)
-#       → 自分で書く: 入力フレーム(空行で戻る) → 導けないときだけ選択フレーム(それでも認める / 書き直す)
+#     → 候補: 選択フレーム(この文のまま認める / 言い回しを直した候補を出させる / 戻る)
+#     → どれでもない: 選択フレーム(理由を伝えて別の候補 / 前提の文を自分で書く / この推論は認めない / 戻る)
+#       → 自分で書く: 入力フレーム(空行で戻る) → 導けないときだけ選択フレーム(書き直す / それでも署名する)
 # 前提を 1 つ認めたら止まる(終了コード 3)。ほかの推論も通るかもしれないので、問い直してから続ける。
 # ログの decision: accept = 前提を認めた、none = 見せた候補はどれでもない、reject_inference = 推論を認めない、defer = あとで。
 #   (reject は、1 件ずつ はい・いいえ で聞いていた版の「この前提を認めない」)
@@ -16,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from llint_premise_log import current, retracted
 
-log_path, by, session, model_a, model_b, times, tally_path = sys.argv[1:8]
+log_path, by, session, model_a, model_b, times, tally_path, cache_path = sys.argv[1:9]
 BIN = os.path.dirname(os.path.abspath(__file__))
 JST = timezone(timedelta(hours=9))
 
@@ -136,7 +137,7 @@ def more(c, shown):
     q = {**question(c), "avoid": sorted(turned_down(c["x"], c["y"]) | shown),
          "reasons": sorted({r for r in gone.values() if r} | {e["reason"] for e in log if e.get("reason") and (e["x"], e["y"]) == (c["x"], c["y"])})}
     answers = tool("llint_derivation_ask.sh", [model_a, "1"], [q]) + tool("llint_derivation_ask.sh", [model_b, "1"], [q])
-    return [o for o in candidates(tool("llint_premise_screen.sh", [model_a, model_b, "2", "2"], answers))[0] if norm(o["premise"]) not in shown]
+    return [o for o in candidates(tool("llint_premise_screen.sh", [cache_path, model_a, model_b, "2", "2"], answers))[0] if norm(o["premise"]) not in shown]
 
 
 def write(c):
@@ -148,12 +149,26 @@ def write(c):
         say("確かめています...\n")
         q = question(c)
         qs = tool("llint_derivation_repeat.sh", [times], [{**q, "premises": q["premises"] + [{"id": "M", "text": t}]}])
-        yes = sum(a["answer"] == "導ける" for m in (model_a, model_b) for a in tool("llint_derivation_ask.sh", [m, times], qs))
+        yes = sum(a["answer"] == "導ける" for m in (model_a, model_b) for a in tool("llint_derivation_ask_cached.sh", [cache_path, m, times], qs))
         if yes == 2 * int(times):
             return t
         say(f"この文を足しても、導けると答えたのは {2 * int(times)} 回中 {yes} 回です。\n")
-        if choose(["それでも認める", "書き直す"]) == 0:
+        if yes == 0:
+            say("前提ではなく、理由や感想を書いていませんか。署名すると、この文が一般に成り立つ前提として世界モデルに入ります。\n")
+        if choose(["書き直す", f"それでも「{t}」を前提として署名する"]) == 1:
             return t
+
+
+def rephrase(c):
+    """候補の言い回しを LLM 2 つに直させる。足せば導けるものだけを、元の候補と並べて返す。"""
+    why = ask("気になる言い回し（空行で省く）> ")
+    say("言い換えを出させています...\n")
+    answers = []
+    for m in (model_a, model_b):
+        p = subprocess.run([os.path.join(BIN, "llint_premise_rephrase.sh"), m, why], capture_output=True, text=True, input=c["premise"])
+        answers += [{**question(c), "model": m, "answer": "足りない", "missing": t} for t in p.stdout.splitlines()]
+    return [o for o in candidates(tool("llint_premise_screen.sh", [cache_path, model_a, model_b, "2", "2"], answers))[0]
+            if norm(o["premise"]) != norm(c["premise"])]
 
 
 def done():
@@ -172,14 +187,24 @@ def ask_inference(head, options):
                                       else "\n     （推論の言い直しでないかは、確かめられなかった）" if "alone" not in o else "") for o in options]
             k = choose(labels + ["どれでもない", "あとで"])
             if k < len(options):
-                say(f"（この案を出したのは {options[k]['proposer']}）\n")
-                record(c, "accept", options, options[k])
-                done()
+                o = options[k]
+                say(f"\n「{o['premise']}」（この案を出したのは {o['proposer']}）\n")
+                k = choose(["この文のまま、前提として署名する", "言い回しを直した候補を出させる", "戻る"])
+                if k == 0:
+                    record(c, "accept", options, o)
+                    done()
+                if k == 1:
+                    new = rephrase(o)
+                    if new:
+                        options = new + [o]
+                        break
+                    say("使える言い換えは出ませんでした。\n")
+                continue
             if k == len(options) + 1:
                 record(c, "defer", options)
                 return
             say("\nどれでもないときは:\n")
-            k = choose(["別の候補を出させる", "自分で書く", "この推論は認めない", "戻る"])
+            k = choose(["理由を伝えて、別の候補を出させる", "前提の文を自分で書く", "この推論は認めない", "戻る"])
             if k == 0:
                 record(c, "none", options, reason=ask("違う理由（書くと、次の候補に生かす。空行で省く）> "))
                 new = more(c, shown)
@@ -197,6 +222,8 @@ def ask_inference(head, options):
                 return
 
 
+if accepted:
+    say("\nいま認めている前提（この判定に使っています。取り消すには q で中断して llint_premise_retract.sh）:\n" + "".join(f"  - {p}\n" for p in accepted))
 try:
     for n, (i, options) in enumerate(todo.items(), 1):
         t = tally[i]

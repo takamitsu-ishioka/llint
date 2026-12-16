@@ -8,11 +8,11 @@ set -euo pipefail
 
 BASENAME="$(basename "$0")"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ "$#" -ne 7 ] || [ -t 0 ]; then
+if [ "$#" -ne 8 ] || [ -t 0 ]; then
   {
     echo "$BASENAME: Wrong number of arguments, or no stdin"
-    echo "usage: $BASENAME <log.jsonl> <signer> <session> <model_a> <model_b> <times> <tallies.jsonl> < screened.jsonl"
-    echo "example: $BASENAME _premise_log.jsonl kisaburo_y 2026-12-16T10:00:00 sonnet opus 3 _review/tallies.jsonl < screened.jsonl"
+    echo "usage: $BASENAME <log.jsonl> <signer> <session> <model_a> <model_b> <times> <tallies.jsonl> <cache.jsonl> < screened.jsonl"
+    echo "example: $BASENAME _premise_log.jsonl kisaburo_y 2026-12-16T10:00:00 sonnet opus 3 _review/tallies.jsonl _review/cache.jsonl < screened.jsonl"
     echo
     awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"
   } >&2
