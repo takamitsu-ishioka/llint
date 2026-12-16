@@ -62,7 +62,7 @@ cat "$w/qn.a" "$w/qn.b" | "$SCRIPT_DIR/llint_premise_screen.sh" "$w/cache.jsonl"
 while true; do
   rc=0
   "$SCRIPT_DIR/llint_premise_open.sh" "$w/tallies.jsonl" < "$w/screened" \
-    | "$SCRIPT_DIR/llint_premise_confirm.sh" "$log" "$signer" "$session" "$a" "$b" "$times" "$w/tallies.jsonl" "$w/cache.jsonl" || rc=$?
+    | "$SCRIPT_DIR/llint_premise_confirm.sh" "$log" "$signer" "$session" "$a" "$b" "$w/cache.jsonl" || rc=$?
   [ "$rc" -eq 3 ] || break
   questions > "$w/q"
   [ -s "$w/q" ] || { rc=0; break; }

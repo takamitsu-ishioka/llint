@@ -161,6 +161,8 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 
 結果（Sonnet と Opus、各 1 回）: 答えの分かっている対照 [examples/derivation_controls.jsonl](examples/derivation_controls.jsonl) は 8 問とも正解。記事 082 の推論 8 つは、2 つとも「導ける」とは答えなかった（足りない・導けない の内訳は 8 つのうち 2 つで割れた）。対照は AI が作ったやさしいもので、数も少ない。
 
+判定役には OpenAI の Codex も使える（`codex/gpt-6-sol/medium`。[bin/codex_blank_ask.sh](bin/codex_blank_ask.sh) が AGENTS.md を読ませずに呼ぶ）。Sonnet と Opus はどちらも Anthropic 製で、癖が共通のおそれがあるため。結果（2026-12-16、各 3 回）: 対照 8 問は 24 回とも正解。
+
 ### 3.1.4 見本の文書で続けて試す（1 コマンド）
 
 ```
@@ -201,18 +203,17 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
   ```
 1. [bin/llint_derivation_repeat.sh](bin/llint_derivation_repeat.sh) `<times>`、[bin/llint_derivation_tally.sh](bin/llint_derivation_tally.sh) `<total>`: 同じ問いを 2 つのモデルに `<times>` 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
 2. [bin/llint_premise_screen.sh](bin/llint_premise_screen.sh): 通らなかった推論の候補を、提案したのとは別のモデルでふるいにかける。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「推論の言い直しかもしれない」と印を付ける
-3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 推論 1 つを 1 画面にし、候補・どれでもない・あとで から選んでもらう。並び順は混ぜ、どの LLM の案かは選んだ後に見せる。「どれでもない」の先に、別の候補を出させる・自分で書く・この推論は認めない がある。自分で書いた文が結論を崩す事実のとき（例: 検査の後に会計の待ちが残る）は、「文は正しい。誤っているのは結論の方」を選べる。文は前提として署名し、その推論は認めない
+3. [bin/llint_premise_confirm.sh](bin/llint_premise_confirm.sh): 候補を、はい・いいえ で答えられる質問に直して聞く。前提の文を見せて「一般に成り立つか」を判断させると、認知負荷が高いため（例: 「検査の後に残る待ちは診察の待ちだけである」→「病院で検査が終わった後、診察以外のことで待つことはありますか？」）。質問は反例を尋ねる形にそろえ、[bin/llint_premise_question.sh](bin/llint_premise_question.sh) が作る。「いいえ」なら答えたとおりの文を前提として記録する。「はい」なら具体例（会計の順番を待つ、など）を選んでもらって記録し、本文の結論が言いすぎかを聞く。「分からない・どちらとも言えない」「本文を見る」「あとで」もある
 4. [bin/llint_premise_open.sh](bin/llint_premise_open.sh): 通った推論を除く
 5. [bin/llint_premise_wm.sh](bin/llint_premise_wm.sh) `<name> <signer>`: ログから、認めた前提だけの .wm（S 式）を作る
 
 6. [bin/llint_premise_retract.sh](bin/llint_premise_retract.sh) `<log.jsonl> <signer>`: 認めた前提を、後から理由を書いて取り消す。.wm から外れ、次から候補にも出ない
 
-- 「違う理由」を書くと、別の候補を出させるときに LLM に渡す。理由は判断そのものと同じく、ヒトしか持っていない一次情報である
+- 「はい」の具体例は、ほかの質問を考えるときに LLM に渡す。具体例は判断そのものと同じく、ヒトしか持っていない一次情報である
   - 実例: 「検査の後に残る待ちは診察の待ちだけ」を LLM 2 つが提案・確認し、ヒトも一度認めたが、会計の待ちが抜けていた。理由を渡すと、会計を含む候補が出た
 - 中断しても、答えは `<work_dir>/cache.jsonl` に残る。再開したとき、同じ問いは LLM に聞き直さない（[bin/llint_derivation_ask_cached.sh](bin/llint_derivation_ask_cached.sh)）。聞き直したいときは消す
-- 候補の中身はよいが言い回しが合わないときは、選んだ後に「言い回しを直した候補を出させる」（[bin/llint_premise_rephrase.sh](bin/llint_premise_rephrase.sh)）
 - 一次情報はログ（追記専用）。見せた選択肢を、見せた順に全部残す。選ばれなかっただけの候補は、認めなかったことにはしない
-- 前提を選ぶことは、その文が一般に成り立つという署名になる。その文書の中だけの仮定なら「あとで」にする
+- 答えは、その文が事実だという署名になる。前の答えと食い違う答えは、まだ検出しない
 - 1 回の答えで決めてはいけない。関係の無い「空は青い。」を前提に足しても、6 回中 3 回「導ける」と答えた例がある
 - LLM を呼ぶ回数は多い。推論 8 つ・`<times>` 3 で、最初の判定とふるいだけで約 80 回。契約の利用上限に注意する
 

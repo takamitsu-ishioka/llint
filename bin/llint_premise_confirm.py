@@ -1,14 +1,13 @@
-# 通っていない推論(stdin のふるい済みの候補)を 1 つずつ端末に出し、足りない前提をヒトに選ばせる。llint_premise_confirm.sh から呼ばれる。
+# 通っていない推論(stdin のふるい済みの候補)の足りない前提を、はい・いいえ で答えられる質問にしてヒトに聞く。llint_premise_confirm.sh から呼ばれる。
+# 前提の文や「一般に成り立つか」は判断させない。候補を、経験で答えられる質問(反例があるか)に直してから聞く。
 # 階層化入力モデル:
-#   選択フレーム(候補 / どれでもない / あとで)
-#     → 候補: 選択フレーム(この文のまま認める / 言い回しを直した候補を出させる / 戻る)
-#     → どれでもない: 選択フレーム(理由を伝えて別の候補 / 前提の文を自分で書く / この推論は認めない / 戻る)
-#       → 自分で書く: 入力フレーム(空行で戻る) → 導けないときだけ選択フレーム(書き直す / 文は正しく、結論の方が誤り / それでも署名する)
-#         文は正しく、結論の方が誤り = 文を前提として署名し(accept)、この推論は認めない(reject_inference)。2 つの記録を残す
-# 前提を 1 つ認めたら止まる(終了コード 3)。ほかの推論も通るかもしれないので、問い直してから続ける。
-# ログの decision: accept = 前提を認めた、none = 見せた候補はどれでもない、reject_inference = 推論を認めない、defer = あとで。
-#   (reject は、1 件ずつ はい・いいえ で聞いていた版の「この前提を認めない」)
-#   options に、見せた候補を見せた順に残す。選ばれなかっただけの候補は、認めなかったことにはしない。
+#   選択フレーム(はい / いいえ / 分からない / 本文を見る / あとで)
+#     → いいえ: 質問を打ち消した文(答えたとおりの文)を前提として記録する
+#     → はい: 選択フレーム(具体例 / ほかのことを書く / 具体例は言わない) → 選んだ事実を前提として記録する
+#         → 選択フレーム(それなら、本文の結論は言いすぎか: はい / いいえ / 分からない)
+# 前提を 1 つ記録したら止まる(終了コード 3)。ほかの推論の答えも変わりうるので、問い直してから続ける。
+# ログの decision: accept = 前提を認めた、none = 候補は崩れた(はい)、unknown = 分からない、reject_inference = 推論を認めない、defer = あとで。
+#   question と answer に、聞いた質問と答えを残す。
 import json
 import os
 import random
@@ -18,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from llint_premise_log import current, retracted
 
-log_path, by, session, model_a, model_b, times, tally_path, cache_path = sys.argv[1:9]
+log_path, by, session, model_a, model_b, cache_path = sys.argv[1:7]
 BIN = os.path.dirname(os.path.abspath(__file__))
 JST = timezone(timedelta(hours=9))
 
@@ -46,8 +45,7 @@ log = []
 if os.path.exists(log_path):
     with open(log_path, encoding="utf-8") as f:
         log = read_jsonl(f)
-with open(tally_path, encoding="utf-8") as f:
-    tally = {r["id"]: r for r in read_jsonl(f)}  # 同じ推論は、最後の集計を使う
+made_path = os.path.join(os.path.dirname(cache_path) or ".", "questions.jsonl")  # 作った質問の控え(二次情報)
 accepted = list(current(log, by))
 gone = retracted(log, by)  # 取り消した前提は、どの推論の候補にも出さない
 
@@ -57,7 +55,7 @@ def turned_down(x, y):
     out = {norm(p) for p in gone}
     for e in log:
         if (e["x"], e["y"]) == (x, y):
-            if e["decision"] == "none":
+            if e["decision"] == "none" or e.get("question"):  # 一度聞いたことは、答えが何でも聞き直さない
                 out |= {norm(o["premise"]) for o in e["options"]}
             elif e["decision"] == "reject":
                 out.add(norm(e["proposed"]))
@@ -109,11 +107,11 @@ def choose(labels):
             return int(k) - 1
 
 
-def record(inf, decision, options, chosen=None, written=None, reason=None):
+def record(inf, decision, options, chosen=None, written=None, reason=None, asked=None):
     e = {"ts": datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S"), "session": session, "by": by, "decision": decision,
          "premise": written or (chosen and chosen["premise"]), "proposed": chosen and chosen["premise"],
          "proposer": chosen and chosen["proposer"], "x": inf["x"], "y": inf["y"],
-         **({"reason": reason} if reason else {}),
+         **({"reason": reason} if reason else {}), **(asked or {}),
          "options": [{"premise": o["premise"], "proposer": o["proposer"], "alone": o.get("alone")} for o in options]}
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(e, ensure_ascii=False) + "\n")
@@ -134,108 +132,109 @@ def question(c):
 
 def more(c, shown):
     """別の候補を LLM 2 つに出させ、ふるいにかける。"""
-    say("別の候補を出させています...\n")
+    say("ほかの質問を考えています...\n")
     q = {**question(c), "avoid": sorted(turned_down(c["x"], c["y"]) | shown),
          "reasons": sorted({r for r in gone.values() if r} | {e["reason"] for e in log if e.get("reason") and (e["x"], e["y"]) == (c["x"], c["y"])})}
     answers = tool("llint_derivation_ask.sh", [model_a, "1"], [q]) + tool("llint_derivation_ask.sh", [model_b, "1"], [q])
     return [o for o in candidates(tool("llint_premise_screen.sh", [cache_path, model_a, model_b, "2", "2"], answers))[0] if norm(o["premise"]) not in shown]
 
 
-def write(c):
-    """入力フレーム。認める文と、その文が結論を崩すとヒトが見たかを返す。文が None なら 1 段戻る。"""
-    while True:
-        t = ask("前提の文（空行で戻る）> ")
-        if not t:
-            return None, False
-        say("確かめています...\n")
-        q = question(c)
-        qs = tool("llint_derivation_repeat.sh", [times], [{**q, "premises": q["premises"] + [{"id": "M", "text": t}]}])
-        yes = sum(a["answer"] == "導ける" for m in (model_a, model_b) for a in tool("llint_derivation_ask_cached.sh", [cache_path, m, times], qs))
-        if yes == 2 * int(times):
-            return t, False
-        say(f"この文を足しても、導けると答えたのは {2 * int(times)} 回中 {yes} 回です。\n")
-        say("署名すると、この文は一般に成り立つ前提として世界モデルに入ります。\n")
-        k = choose(["書き直す", f"「{t}」は正しい。誤っているのは結論の方（この文を前提として署名し、この推論は認めない）",
-                    f"「{t}」を前提として署名する（この推論は、まだ決めない）"])
-        if k:
-            return t, k == 1
+def to_question(c):
+    """候補を質問に直す。もう答えの分かっていることなら None。
+    いいえ の文だけで推論が導けるとは限らない。記録するのは答えたとおりの文で、足りるかどうかは後の問い直しで分かる。"""
+    key = {"premise": c["premise"], "x": c["x"], "y": c["y"], "known": accepted}
+    made = []
+    if os.path.exists(made_path):
+        with open(made_path, encoding="utf-8") as f:
+            made = read_jsonl(f)
+    for m in made:
+        if all(m[k] == v for k, v in key.items()):
+            return m if m["question"] else None
+    rows = tool("llint_premise_question.sh", [model_b], [key])
+    if not rows:
+        return None
+    with open(made_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rows[0], ensure_ascii=False) + "\n")
+    return rows[0] if rows[0]["question"] else None
 
 
-def rephrase(c):
-    """候補の言い回しを LLM 2 つに直させる。足せば導けるものだけを、元の候補と並べて返す。"""
-    why = ask("気になる言い回し（空行で省く）> ")
-    say("言い換えを出させています...\n")
-    answers = []
-    for m in (model_a, model_b):
-        p = subprocess.run([os.path.join(BIN, "llint_premise_rephrase.sh"), m, why], capture_output=True, text=True, input=c["premise"])
-        answers += [{**question(c), "model": m, "answer": "足りない", "missing": t} for t in p.stdout.splitlines()]
-    return [o for o in candidates(tool("llint_premise_screen.sh", [cache_path, model_a, model_b, "2", "2"], answers))[0]
-            if norm(o["premise"]) != norm(c["premise"])]
+def saved(text):
+    say(f"  記録しました: {text}\n")
 
 
 def done():
-    print("llint_premise_confirm: accepted one. Next: ask the remaining inferences again with it.", file=sys.stderr)
+    print("llint_premise_confirm: recorded one. Next: ask the remaining inferences again with it.", file=sys.stderr)
     sys.exit(3)
 
 
-def ask_inference(head, options):
-    c, shown = options[0], set()
+def ask_yes(c, m):
+    """はい(前提が崩れる)の続き。具体例を選んでもらい、結論が言いすぎかを聞く。"""
+    asked = {"question": m["question"], "answer": "はい"}
+    say("\nそれは、たとえばどれですか。\n")
+    k = choose(m["facts"] + ["ほかのこと（自分で書く）", "具体例は言わない"])
+    fact = m["facts"][k] if k < len(m["facts"]) else ask("どんなことですか（空行で省く）> ") if k == len(m["facts"]) else ""
+    record(c, "none", [c], reason=fact or f"{m['question']} はい", asked=asked)
+    if fact:
+        record(c, "accept", [c], written=fact, asked=asked)
+        saved(fact)
+        say(f"\nそれなら、本文の「{c['y']}」は言いすぎですか？\n")
+        if choose(["はい", "いいえ", "分からない"]) == 0:
+            record(c, "reject_inference", [c], reason=fact)
+            saved(f"「{c['x']} → {c['y']}」は認めない")
+        done()
+
+
+def ask_inference(options):
+    """推論 1 つ。質問を 1 つずつ聞く。"""
+    c, shown, asked, tries = options[0], set(), False, 0
     while True:
         random.shuffle(options)
-        shown |= {norm(o["premise"]) for o in options}
-        while True:
-            say(head)
-            labels = [o["premise"] + ("\n     （元の前提を使わず、この文だけで結論が出る。推論の言い直しかもしれない）" if o.get("alone")
-                                      else "\n     （推論の言い直しでないかは、確かめられなかった）" if "alone" not in o else "") for o in options]
-            k = choose(labels + ["どれでもない", "あとで"])
-            if k < len(options):
-                o = options[k]
-                say(f"\n「{o['premise']}」（この案を出したのは {o['proposer']}）\n")
-                k = choose(["この文のまま、前提として署名する", "言い回しを直した候補を出させる", "戻る"])
-                if k == 0:
-                    record(c, "accept", options, o)
-                    done()
-                if k == 1:
-                    new = rephrase(o)
-                    if new:
-                        options = new + [o]
-                        break
-                    say("使える言い換えは出ませんでした。\n")
+        options.sort(key=lambda o: bool(o.get("alone")))  # 推論の言い直しかもしれない候補は後にする
+        for o in options:
+            shown.add(norm(o["premise"]))
+            say("\n質問を作っています...\n")
+            m = to_question(o)
+            if not m:
                 continue
-            if k == len(options) + 1:
-                record(c, "defer", options)
-                return
-            say("\nどれでもないときは:\n")
-            k = choose(["理由を伝えて、別の候補を出させる", "前提の文を自分で書く", "この推論は認めない", "戻る"])
-            if k == 0:
-                record(c, "none", options, reason=ask("違う理由（書くと、次の候補に生かす。空行で省く）> "))
-                new = more(c, shown)
-                if new:
-                    options = new
+            asked = True
+            say(f"\n{m['question']}\n")
+            while True:
+                k = choose(["はい", "いいえ", "分からない・どちらとも言えない", "本文を見る", "あとで"])
+                if k != 3:
                     break
-                say("別の候補は出ませんでした。\n")
+                say(f"\n  | {o.get('source') or '（本文なし）'}\n\n  確かめている所: {o['x']}\n    → {o['y']}\n\n{m['question']}\n")
+            if k == 0:
+                ask_yes(o, m)
             elif k == 1:
-                t, refutes = write(c)
-                if t:
-                    record(c, "accept", options, written=t)
-                    if refutes:
-                        record(c, "reject_inference", options, reason=t)
-                    done()
+                record(o, "accept", [o], written=m["statement"], asked={"question": m["question"], "answer": "いいえ"})
+                saved(m["statement"])
+                done()
             elif k == 2:
-                record(c, "reject_inference", options, reason=ask("認めない理由（空行で省く）> "))
+                record(o, "unknown", [o], asked={"question": m["question"], "answer": "分からない"})
+            else:
+                record(o, "defer", [o])
                 return
+        tries += 1
+        # まだ何も聞いていなければ、黙って 1 度だけ作り直す。聞いた後は、続けるかをヒトが決める
+        if asked:
+            say(f"\n本文の「{c['y']}」について、ほかの質問を作りますか？\n")
+        if choose(["はい", "いいえ"]) if asked else tries > 1:
+            record(c, "defer", options)
+            return
+        options = more(c, shown)
+        if not options:
+            if asked:
+                say("ほかの質問は作れませんでした。\n")
+            record(c, "defer", [])
+            return
 
 
-if accepted:
-    say("\nいま認めている前提（この判定に使っています。取り消すには q で中断して llint_premise_retract.sh）:\n" + "".join(f"  - {p}\n" for p in accepted))
+if not any(e["session"] == session for e in log):
+    say(f"\n経験で答えてください。答えは {by} の判断として記録し、本文の確認に使います。取り消しは llint_premise_retract.sh でできます。\n")
 try:
-    for n, (i, options) in enumerate(todo.items(), 1):
-        t = tally[i]
-        lack = f"、{t['total'] - t['answered']} 回は答えなし" if t["answered"] < t["total"] else ""
-        ask_inference(f"\n[{n}/{len(todo)}] 本文:\n  | {options[0].get('source') or '（本文なし）'}\n\n{options[0]['x']}\n   → {options[0]['y']}\n"
-                      f"  いまの前提だけで導けると答えたのは、{t['total']} 回中 {t['yes']} 回{lack}。\n"
-                      "  足りない前提はどれですか。選ぶと、一般に成り立つ前提として署名したことになります。\n\n", options)
+    for options in todo.values():
+        ask_inference(options)
 except (KeyboardInterrupt, EOFError):
-    print("llint_premise_confirm: interrupted. The decisions so far are in the log. Next: rerun when ready.", file=sys.stderr)
+    print("llint_premise_confirm: interrupted. The answers so far are in the log. Next: rerun when ready.", file=sys.stderr)
     sys.exit(1)
 print("llint_premise_confirm: all asked.", file=sys.stderr)
