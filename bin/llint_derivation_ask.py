@@ -2,6 +2,7 @@
 # 1 問 1 回の呼び出しにするのは、ほかの問い(特に前提を抜いた同じ問い)が見えると答えが引きずられるため。
 # expected(対照の答え)は LLM に渡さない。
 import json
+import os
 import re
 import subprocess
 import sys
@@ -53,6 +54,17 @@ def check(out, q):
     return {"answer": answer, "used": ids, "missing": None if missing == "-" else missing}, None
 
 
+def call(text):
+    """<model> が codex/<モデル>/<思考の深さ> なら Codex、それ以外は Claude に聞く。どちらも憲法などを読まない白紙の状態。"""
+    if model.startswith("codex/"):
+        _, name, effort = model.split("/")
+        tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex_blank_ask.sh")
+        return subprocess.run([tool, name, effort], input=PROMPT + "\nDo not use any tools.\n\n" + text, capture_output=True, text=True)
+    return subprocess.run(["claude", "-p", "--safe-mode", "--allowedTools", "", "--model", model,
+                           "--system-prompt", PROMPT, "--output-format", "text"],
+                          input=text, capture_output=True, text=True)
+
+
 def ask(q):
     text = "\n".join(f"{p['id']}: {p['text']}" for p in q["premises"])
     text += (f"\n\nX: {q['x']}" if q["x"] else "") + f"\n\nY: {q['y']}"
@@ -62,11 +74,9 @@ def ask(q):
         text += "\n\nWhat the human pointed out (the missing premise must not contradict it):\n" + "\n".join(f"- {t}" for t in q["reasons"])
     note = ""
     for _ in range(3):
-        p = subprocess.run(["claude", "-p", "--safe-mode", "--allowedTools", "", "--model", model,
-                            "--system-prompt", PROMPT, "--output-format", "text"],
-                           input=text + note, capture_output=True, text=True)
+        p = call(text + note)
         if p.returncode:
-            err = f"claude failed: {(p.stdout.strip() or p.stderr)[:200]}"
+            err = f"{model} failed: {(p.stdout.strip() or p.stderr)[:200]}"
             continue
         a, err = check(p.stdout, q)
         if a:
@@ -78,7 +88,7 @@ def ask(q):
 
 model, parallel = sys.argv[1], int(sys.argv[2])
 questions = [json.loads(l) for l in sys.stdin if l.strip()]
-log(f"0/{len(questions)} asking claude ({model}), {parallel} at a time")
+log(f"0/{len(questions)} asking {model}, {parallel} at a time")
 failed = 0
 with ThreadPoolExecutor(parallel) as ex:
     for n, (q, (r, err)) in enumerate(zip(questions, ex.map(ask, questions)), 1):
