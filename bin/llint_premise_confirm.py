@@ -4,6 +4,7 @@
 #   選択フレーム(はい / いいえ / 分からない / 元の文章を見る / あとで)
 #     → いいえ: 質問を打ち消した文(答えたとおりの文)を前提として記録する
 #     → はい: 選択フレーム(具体例 / ほかのことを書く / 具体例は言わない) → 選んだ事実を前提として記録する
+#         → ほかのことを書く: 事実の文に整えた案を見せる選択フレーム(はい / 書いたとおりに記録する / 書き直す / 記録しない)
 #         → 選択フレーム(それなら、文章の結論は言いすぎか: はい / いいえ / 弱めて書けば言える / 分からない)
 #             → 弱めて書けば言える: 選択フレーム(書き方の案 / 自分で書く / 戻る)
 #   記録する直前に、前の答えと食い違わないかを LLM 2 つに確かめさせ、食い違いそうなら:
@@ -14,7 +15,7 @@
 # ログの decision: accept = 前提を認めた、none = 候補は崩れた(はい)、unknown = 分からない、reject_inference = 推論を認めない(rewrite があれば、弱めて書き直す)、
 #   same = 2 つの文は同じことを言っている(前の文だけを残す)、
 #   verdict = 事実があっても結論はこのまま(keep)か分からない(unknown)、defer = あとで。
-#   question と answer に、聞いた質問と答えを残す。
+#   question と answer に、聞いた質問と答えを残す。整えて記録した文には、元の言葉を raw に残す。
 import json
 import os
 import random
@@ -316,6 +317,29 @@ def pending(c):
     return None
 
 
+def ask_fact(question):
+    """自分で書いてもらった言葉を、後でそれだけ読んでも分かる事実の文に整え、確かめてもらう。(記録する文, 書いた言葉) を返す。記録しないなら文は空。"""
+    while True:
+        raw = ask("どんなことですか（空行で省く）> ")
+        if not raw:
+            return "", ""
+        say("文を整えています...\n")
+        rows = tool("llint_fact_shape.sh", [model_b], [{"question": question, "written": raw}])
+        fact = rows[0]["fact"] if rows else raw  # 整えられなければ、書いたとおりに扱う
+        if fact and norm(fact) == norm(raw):
+            return fact, raw
+        options = {"書いたとおりに記録する": raw, "書き直す": None, "記録しない": ""}
+        if fact:
+            prepare_conflict(fact, accepted)
+            say(f"\n記録する文: {fact}\n言いたいことと合っていますか？\n")
+            options = {"はい": fact, **options}
+        else:
+            say("\n事実を述べた文として読み取れませんでした。どうしますか？\n")
+        chosen = list(options.values())[choose(list(options))]
+        if chosen is not None:
+            return chosen, raw
+
+
 def ask_yes(c, m):
     """はい(前提が崩れる)の続き。具体例を選んでもらい、結論が言いすぎかを聞く。"""
     asked = {"question": m["question"], "answer": "はい"}
@@ -323,7 +347,9 @@ def ask_yes(c, m):
         prepare_conflict(f, accepted)
     say("\nそれは、たとえばどれですか。\n")
     k = choose(m["facts"] + ["ほかのこと（自分で書く）", "具体例は言わない"])
-    fact = m["facts"][k] if k < len(m["facts"]) else ask("どんなことですか（空行で省く）> ") if k == len(m["facts"]) else ""
+    fact, raw = (m["facts"][k], "") if k < len(m["facts"]) else ask_fact(m["question"]) if k == len(m["facts"]) else ("", "")
+    if raw and raw != fact:
+        asked["raw"] = raw
     record(c, "none", [c], reason=fact or f"{m['question']} はい", asked=asked)
     if not fact:
         return
