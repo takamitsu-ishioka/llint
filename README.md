@@ -183,12 +183,13 @@ bin/llint_reading_questions.sh opus < _review/read.jsonl | bin/llint_reading_con
 bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > _review/chosen.jsonl
 ```
 
-0. [bin/llint_source_attach.sh](bin/llint_source_attach.sh) `<document.md>`: 命題に、本文の段落を付ける。問いと一緒に画面に出す。切り出した文だけでは、ヒトは判断できない
+0. [bin/llint_source_attach.sh](bin/llint_source_attach.sh) `<document.md>`: 命題に、本文の段落を付ける。画面の「本文を見る」で出す。切り出した文だけでは判断できないことがある
 1. [bin/llint_reading_questions.sh](bin/llint_reading_questions.sh) `<model>`: 次の 3 種類を拾う
    - 「A たら B」は、手順か推論か。手順なら前提を問わない
    - 同じ結論に前提が 2 つ付く所は、並列・そろって 1 つ・鎖のどれか
    - 指示語が何を指すか。別のモデルの答えが今の読みと同じなら問わない
-2. [bin/llint_reading_confirm.sh](bin/llint_reading_confirm.sh) `<log.jsonl> <signer>`: 端末で選んでもらい、ログ（追記専用の一次情報）に残す
+2. [bin/llint_reading_confirm.sh](bin/llint_reading_confirm.sh) `<log.jsonl> <signer>`: はい・いいえ の質問で聞き、ログ（追記専用の一次情報）に残す
+   - 論理の構造の名前（並列・鎖など）は選ばせない。「本文は、「A」だから「B」と述べていますか？」のような質問を最大 4 つ聞けば、答えから読み方が決まる
 3. [bin/llint_reading_apply.sh](bin/llint_reading_apply.sh) `<log.jsonl> <signer>`: 選ばれた読み方を命題グラフに当てはめる。決定的
 
 - 指示語は、指す先に置き換えると文が壊れることがあるので、前提を問うときは「この仕組み〔＝…〕が機能する」の形で見せる
