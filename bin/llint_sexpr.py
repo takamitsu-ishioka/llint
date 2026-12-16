@@ -131,6 +131,12 @@ def annotate(t):
     return [t[0]] + [annotate(c) for c in children(t)]
 
 
+def readable(t):
+    """ヒトと LLM に見せる文。節の全体が指示語なら(省かれた結論 {です = …})、指示先だけを見せる。"""
+    kids = children(t)
+    return surface(resolve(t) if len(kids) == 1 and label(kids[0]) == "REF" else annotate(t))
+
+
 def surface(t):
     """人間が読むための文。語をそのままつなぐ(日本語は空白なし。英数字どうしの間だけ空白)。"""
     out = ""

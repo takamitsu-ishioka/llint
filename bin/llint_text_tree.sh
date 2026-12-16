@@ -39,6 +39,14 @@ ID<TAB>PARENT<TAB>CONNECTIVE<TAB>ASSERT<TAB>BODY
 - ASSERT: the role of this clause in the reasoning, a number from 0 to 1. 1 = put forward as holding (a reason given with ので, a main clause stated as fact); 0 = put forward only as a supposition (もし〜ならば). Steps the author expects or recommends fall in between. Judge each clause from the text, not from the connective alone. Ignore hedges of the speaker (と思う, らしい, かもしれない): 「X らしいので Y」 still puts X forward as holding
 - BODY: the words of the clause separated by spaces. Group words that belong together with ( ). Nest groups to show what modifies what: 「情報と自由の欠如」 meaning the lack of both is ((情報 と 自由) の 欠如)
 - A demonstrative or pronoun (これ, それ, この非対称性, ...) is written {WORDS = REFERENT}: WORDS as written, REFERENT the words it refers to, copied from the text (the preceding text included). Example: {これ = 検査} を 先に 片付けて しまえ
+- Cleft sentence 「B のは、A からです」: B is the main clause, A is subordinate to it with connective から, and the words のは and です go to a skip line. Never make です a clause of its own. Example for 「売上が落ちたのは、雨が続いたからです。」:
+c1	-	-	1	(売上 が) 落ちた
+c2	c1	から	1	(雨 が) 続いた
+skip	-	-	-	のは です
+- But when the reason is denied (「B のは、A からではありません」「A だからといって B わけではない」), A does not lead to B. Keep the whole sentence as ONE main clause, with the negation in it; make no subordinate clause and no skip line for it
+- When such a sentence leaves B out because an earlier sentence already said it (「A からです。」), the main clause is the word です written as a reference to B, copied from the text. Example for 「売上が落ちたのは、値段が高いからではありません。雨が続いたからです。」, second sentence:
+c2	-	-	1	{です = 売上 が 落ちた}
+c3	c2	から	1	(雨 が) 続いた
 - Clauses that support their parent only together (each alone is not enough) form an AND: write a line "aN<TAB>PARENT<TAB>CONNECTIVE<TAB>-<TAB>&" (ID a1, a2, ...; BODY is the single character &; ASSERT is -), and give each of its clauses PARENT aN. Their CONNECTIVE is the word joining them (て, し, かつ) or -. Example: in 「検査が終わっていて患者が来院していれば、どこで待ってもよい」 the two conditions form a1 with PARENT c1 and CONNECTIVE れば; 「検査が終わってい」 has PARENT a1 and CONNECTIVE て. An AND can also be the start of a link: cX->cY may be a1->c1. Clauses that each support the parent on their own are separate subordinate clauses, not an AND
 - A line "skip<TAB>-<TAB>-<TAB>-<TAB>WORDS" holds words that belong to no claim (discourse markers, the 「〜なのは」 of a cleft sentence)
 Rules:

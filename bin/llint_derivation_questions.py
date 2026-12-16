@@ -4,13 +4,13 @@ import json
 import sys
 
 from llint_records import RecordError, load_file, parse_lines
-from llint_sexpr import annotate, parse_one, surface
+from llint_sexpr import parse_one, readable
 
 wm_path, form = sys.argv[1], sys.argv[2]
 
 
 def sentence(p):
-    return surface(annotate(parse_one(p["tree"]))) if "tree" in p else p["text"]
+    return readable(parse_one(p["tree"])) if "tree" in p else p["text"]
 
 
 try:

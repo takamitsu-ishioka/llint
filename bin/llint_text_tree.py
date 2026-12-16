@@ -15,6 +15,7 @@
 #       判断なので LLM が節ごとに決める(接続表現の表で決め打ちしない)。S 式では (CLAUSE (ASSERT ("0.9")) PHRASE SUB ...)
 #     本文は語を空白で区切り、まとまりを ( ) で囲む。例: ((情報 と 自由) の 欠如) に 由来 する
 #     指示語は {本文の語 = 指示先} と書く。例: {これ = 検査} を 先に 片付けて しまえ。S 式では (REF ("これ") (PHRASE ("検査")))
+#     結論が省かれた文(「(辛いのは)…が重なるからです」)の主節は {です = 診察待ち が 辛い} と書く。「です」だけの節は受け付けない
 #   <aN> <親> <接続表現> - &   AND の行: そろって初めて親を支える節のまとまり(「検査が 終わってい て 来院してい れば」)。
 #     本文の代わりに & と書き、主張の度合いは - 。まとまりの節は親の列にこの id を書き、接続表現(て・し 等)は - でもよい。
 #     S 式では (SUB ("れば") (AND (ITEM ("て") CLAUSE) (ITEM CLAUSE)))。命題グラフでは型 and になる
@@ -31,6 +32,8 @@ from collections import Counter
 
 from llint_sexpr import children, leaf, node, parse_all, pretty, to_string, words
 
+# 主張の中身を持たない節(「〜からです」の「です」)。結論が前の文にあるので、指示語と同じ形 {です = 結論} で補わせる
+COPULA = re.compile(r"(の|ん)?(です|だ|である|であり|でした|だった|だからです|(で|じゃ)(は)?(ありません|ない))")
 IGNORED = re.compile(r"[\s、。，．,.「」『』（）()！？!?・：:；;`\"'*\-—…]")
 
 
@@ -117,6 +120,9 @@ def build(para_path, doc_path):
         cid, par, c, deg, body = (x.strip() for x in cols)
         if cid == "skip":
             ws = re.findall(r"[^\s()]+", body)
+            if re.search(r"ない|ません|なかった|ぬ$", "".join(ws)):
+                fail(f"line {n}: a skip line must not hold a negation: {' '.join(ws)!r}. Dropping it turns a denial into a claim. "
+                     "Keep the whole sentence 「〜のは、…からではありません」 as one main clause")
             got.append("".join(ws))
             print(f"llint_text_tree: skipped: {' '.join(ws)}", file=sys.stderr)
             continue
@@ -144,6 +150,10 @@ def build(para_path, doc_path):
         t = body_tree(body, n, doc)
         if not children(t):
             fail(f"line {n}: clause {cid} has no words")
+        if COPULA.fullmatch("".join(words(t))) and not any(k[0] == "REF" for k in children(t)):
+            fail(f"line {n}: clause {cid} is only {''.join(words(t))!r} and claims nothing. If the sentence itself holds the conclusion "
+                 "(〜のは、…からです), make that the main clause and put のは and です in a skip line. "
+                 "If the conclusion is in an earlier sentence, write {です = the words of that conclusion}")
         tree[cid], asserted[cid] = t, deg
         if "->" in par:
             a, b = (x.strip() for x in par.split("->", 1))

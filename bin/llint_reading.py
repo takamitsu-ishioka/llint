@@ -3,11 +3,11 @@
 #   structure: 同じ結論に 2 つの前提が付いている所は、並列・そろって 1 つ・鎖 のどれか
 #   ref      : 指示語が何を指すか(推論に使われている命題だけ)
 # ほかのグラフの子になっている矢印(矢印を支える節がある所)は、形を変えると意味がずれるので問わない。
-from llint_sexpr import annotate, children, is_terminal, label, node, leaf, parse_one, resolve, surface, to_string
+from llint_sexpr import children, is_terminal, label, node, leaf, parse_one, readable, resolve, surface, to_string
 
 
 def sentence(p):
-    return surface(annotate(parse_one(p["tree"]))) if "tree" in p else p["text"]
+    return readable(parse_one(p["tree"])) if "tree" in p else p["text"]
 
 
 def refs(t, path=()):
@@ -53,8 +53,12 @@ def sites(props, graphs):
         if i in used and "tree" in p:
             for path, r in refs(parse_one(p["tree"])):
                 word, to = surface(children(r)[0]), surface(resolve(children(r)[1]))
-                yield {"kind": "ref", "key": ["ref", p["text"], word], "prop": i, "path": list(path), "word": word,
-                       "text": f"「{p['text']}」の「{word}」", "options": [{"reading": to, "label": to}]}
+                clause, text = p["text"], f"「{p['text']}」の「{word}」"
+                if word == p["text"]:  # 省かれた結論。「です」だけでは見分けられないので、理由の文を鍵にする
+                    clause = next((sentence(props[g["members"][0]]) for g in sup if g["members"][1] == i and g["members"][0] in props), clause)
+                    text = f"「{clause}」から「{word}」。省かれている結論"
+                yield {"kind": "ref", "key": ["ref", clause, word], "prop": i, "path": list(path), "word": word,
+                       "text": text, "options": [{"reading": to, "label": to}]}
 
 
 def source(props, s, graphs):
