@@ -28,7 +28,10 @@ w=_review
 mkdir -p "$w"
 echo "$BASENAME: step 1/2 readings (choices go to _reading_log.jsonl, signer: $signer)" >&2
 bin/llint_tree_split.sh connectives.tsv < "examples/$name.sonnet.sexpr" | bin/llint_source_attach.sh "examples/$name.md" > "$w/read.jsonl"
-bin/llint_reading_questions.sh opus < "$w/read.jsonl" > "$w/readings.jsonl"
+{
+  bin/llint_reading_questions.sh opus < "$w/read.jsonl"
+  bin/llint_link_propose.sh opus 2 < "$w/read.jsonl"
+} > "$w/readings.jsonl"
 bin/llint_reading_confirm.sh _reading_log.jsonl "$signer" < "$w/readings.jsonl"
 touch _reading_log.jsonl
 bin/llint_reading_apply.sh _reading_log.jsonl "$signer" < "$w/read.jsonl" > "$w/chosen.jsonl"

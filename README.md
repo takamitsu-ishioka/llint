@@ -179,7 +179,8 @@ bin/llint_sample_review.sh consultation_wait kisaburo_y
 mkdir -p _review
 bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexpr \
   | bin/llint_source_attach.sh examples/consultation_wait.md > _review/read.jsonl
-bin/llint_reading_questions.sh opus < _review/read.jsonl | bin/llint_reading_confirm.sh _reading_log.jsonl kisaburo_y
+{ bin/llint_reading_questions.sh opus < _review/read.jsonl; bin/llint_link_propose.sh opus 2 < _review/read.jsonl; } \
+  | bin/llint_reading_confirm.sh _reading_log.jsonl kisaburo_y
 bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > _review/chosen.jsonl
 ```
 
@@ -188,6 +189,7 @@ bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > 
    - 「A たら B」は、手順か推論か。手順なら前提を問わない
    - 同じ結論に前提が 2 つ付く所は、並列・そろって 1 つ・鎖のどれか
    - 指示語が何を指すか。別のモデルの答えが今の読みと同じなら問わない
+   - 接続の言葉が無い推論は、[bin/llint_link_propose.sh](bin/llint_link_propose.sh) `<model> <times>` が候補を挙げる。`<times>` 回聞いて毎回挙がった組だけを、「本文は、「A」だから「B」と述べていますか？」と聞く
 2. [bin/llint_reading_confirm.sh](bin/llint_reading_confirm.sh) `<log.jsonl> <signer>`: はい・いいえ の質問で聞き、ログ（追記専用の一次情報）に残す
    - 論理の構造の名前（並列・鎖など）は選ばせない。「本文は、「A」だから「B」と述べていますか？」のような質問を最大 4 つ聞けば、答えから読み方が決まる
 3. [bin/llint_reading_apply.sh](bin/llint_reading_apply.sh) `<log.jsonl> <signer>`: 選ばれた読み方を命題グラフに当てはめる。決定的
@@ -288,4 +290,4 @@ JSON Lines から S 式へ移す。見本は [examples/software_install.wm](exam
    - `embed` のしきい値 0.6 は ffmpeg の例では良いが、同じ話題の文どうしが 0.6〜0.7 になる文書では誤一致する
    - 前提だけの .wm（命題グラフなし）では、推論はほぼ全部「検査できない」か「飛躍」になる。「前提以外に何を使ったか」は `unstated_assumption` で見る
 8. `unstated_assumption` の「X ならば Y」の側は、前提から導けるかを問うべきだが、埋め込みの近さは話題の近さで、導けるか（含意）ではない。同じ話題の長い文はどれも 0.6〜0.7 で前提に一致し、ほぼ全部「つながる」になる
-9. 接続の言葉が無い推論を拾えない。例: 「過程が再生できる形で残っている。読む人は前提が覆った瞬間を追体験できる。」（[examples/paper_benefits.md](examples/paper_benefits.md)。3 つの主張のうち、「ので」のある 2 つだけが推論になった）
+9. 接続の言葉が無い推論は、LLM が候補に挙げたものだけを聞く。挙がらなかったものは、検査も質問もされない

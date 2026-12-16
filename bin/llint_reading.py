@@ -1,6 +1,7 @@
 # 読み方が 2 通り以上ある所を命題グラフから拾い、選ばれた読み方を当てはめる。llint_reading_*.py から import する。決定的。
 #   procedure: 「A たら B」は、手順(A の次に B)か、推論(A だから B)か
 #   structure: 同じ結論に 2 つの前提が付いている所は、並列・そろって 1 つ・鎖 のどれか
+#   link     : 接続の言葉が無いが、理由と結論か(候補は llint_link_propose.sh が挙げる)
 #   ref      : 指示語が何を指すか(推論に使われている命題だけ)
 # ほかのグラフの子になっている矢印(矢印を支える節がある所)は、形を変えると意味がずれるので問わない。
 from llint_sexpr import children, is_terminal, label, node, leaf, parse_one, readable, resolve, surface, to_string
@@ -102,6 +103,12 @@ def apply(props, graphs, chosen):
             if surface(resolve(children(at)[1])) != r:
                 at[2] = node("PHRASE", [leaf(r)])
                 props[s["prop"]]["tree"] = to_string(t)
+    ids = {p["text"]: i for i, p in reversed(list(props.items()))}  # 同じ文が 2 つあれば、先に出たもの
+    for key, r in chosen.items():  # 接続の言葉が無い推論。候補は LLM が挙げるので sites には出ない
+        if key[0] == "link" and r == "supports" and key[1] in ids and key[2] in ids:
+            n += 1
+            g = f"g{1 + max((int(i[1:]) for i in graphs if i[1:].isdigit()), default=0)}"
+            graphs[g] = {"id": g, "type": "supports", "members": [ids[key[1]], ids[key[2]]]}
     # doc の子を作り直す: どのグラフの子でもないノードを、命題の番号の順に並べる
     docs = [g for g in graphs.values() if g["type"] == "doc"]
     if n and docs:

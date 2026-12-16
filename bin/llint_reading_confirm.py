@@ -2,6 +2,7 @@
 # 階層化入力モデル: 選択フレーム(はい / いいえ / 分からない / 本文を見る / あとで)
 #   指示語: 指す先の候補を 1 つずつ聞く。全部「いいえ」のときだけ入力フレーム(空行で省く)
 #   たら: 順番を述べているか → 理由と結論を述べているか
+#   接続の言葉が無い推論: A だから B と述べているか
 #   A・B・C の関係: A だから B か → B だから A か → A だけで C か → B だけで C か。答えから読み方が決まる
 # ヒトには本文が何を言っているかだけを聞き、論理の構造の名前は選ばせない。前に答えた所は問わない。
 import json
@@ -95,6 +96,9 @@ def read(s, asked):
             return "choose", "procedure"
         second = yes(s, asked, f"本文は、「{a}」を理由にして「{b}」と述べていますか？")
         return ("choose", "inference") if second else ("defer" if None in (first, second) else "none", None)
+    if s["kind"] == "link":
+        r = yes(s, asked, f"本文は、「{p[0]}」だから「{p[1]}」と述べていますか？")
+        return ("choose", "supports") if r else ("defer" if r is None else "none", None)
     a, b, c = p
     ab = yes(s, asked, f"本文は、「{a}」だから「{b}」と述べていますか？")
     if ab:
