@@ -12,7 +12,7 @@ def plain(model, clauses, text):
     """質問に入れるため、切れた節を短い文に直す。直せなければ元の節を使う。"""
     p = subprocess.run(["claude", "-p", "--safe-mode", "--allowedTools", "", "--model", model, "--system-prompt", PLAIN],
                        capture_output=True, text=True, input="Clauses:\n" + "\n".join(clauses) + f"\n\nParagraph:\n{text}")
-    out = [l.strip().rstrip("。") for l in p.stdout.splitlines() if l.strip()]
+    out = [l.strip().rstrip("。、") for l in p.stdout.splitlines() if l.strip()]
     if p.returncode or len(out) != len(clauses):
         print(f"llint_plain: WARNING clauses are shown as they were cut: {clauses}", file=sys.stderr)
         return clauses
