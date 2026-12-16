@@ -161,14 +161,33 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 
 結果（Sonnet と Opus、各 1 回）: 答えの分かっている対照 [examples/derivation_controls.jsonl](examples/derivation_controls.jsonl) は 8 問とも正解。記事 082 の推論 8 つは、2 つとも「導ける」とは答えなかった（足りない・導けない の内訳は 8 つのうち 2 つで割れた）。対照は AI が作ったやさしいもので、数も少ない。
 
+### 3.1.5 試作: 読み方をヒトに選んでもらう（2026-12-16、ヒトの承認）
+
+前提を問う前に、文書の読み方が 2 通り以上ある所だけを問う。読み違えたまま前提を問うと、要らない問いが出る。
+
+```
+mkdir -p _review
+bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexpr > _review/read.jsonl
+bin/llint_reading_questions.sh opus < _review/read.jsonl | bin/llint_reading_confirm.sh _reading_log.jsonl kisaburo_y
+bin/llint_reading_apply.sh _reading_log.jsonl kisaburo_y < _review/read.jsonl > _review/chosen.jsonl
+```
+
+1. [bin/llint_reading_questions.sh](bin/llint_reading_questions.sh) `<model>`: 次の 3 種類を拾う
+   - 「A たら B」は、手順か推論か。手順なら前提を問わない
+   - 同じ結論に前提が 2 つ付く所は、並列・そろって 1 つ・鎖のどれか
+   - 指示語が何を指すか。別のモデルの答えが今の読みと同じなら問わない
+2. [bin/llint_reading_confirm.sh](bin/llint_reading_confirm.sh) `<log.jsonl> <signer>`: 端末で選んでもらい、ログ（追記専用の一次情報）に残す
+3. [bin/llint_reading_apply.sh](bin/llint_reading_apply.sh) `<log.jsonl> <signer>`: 選ばれた読み方を命題グラフに当てはめる。決定的
+
+- 指示語は、指す先に置き換えると文が壊れることがあるので、前提を問うときは「この仕組み〔＝…〕が機能する」の形で見せる
+
 ### 3.2 試作: 足りない前提をヒトに選んでもらう（2026-12-16、ヒトの承認）
 
 原則: ヒトに正解を書かせるのではなく、AI が選択肢を示し、ヒトが選ぶ。選ばれた前提は署名付きの .wm になり、次の問いから効く。
 
 - [bin/llint_premise_review.sh](bin/llint_premise_review.sh) `<wm.jsonl> <log.jsonl> <signer> <model_a> <model_b> <parallel> <times> <work_dir>`: 下の部品をつなぐ手順。別の端末で動かす
   ```
-  bin/llint_tree_split.sh connectives.tsv < examples/consultation_wait.sonnet.sexpr \
-    | bin/llint_premise_review.sh examples/consultation_wait.wm.jsonl _premise_log.jsonl kisaburo_y sonnet opus 4 3 _review
+  bin/llint_premise_review.sh examples/consultation_wait.wm.jsonl _premise_log.jsonl kisaburo_y sonnet opus 4 3 _review < _review/chosen.jsonl
   ```
 1. [bin/llint_derivation_repeat.sh](bin/llint_derivation_repeat.sh) `<times>`、[bin/llint_derivation_tally.sh](bin/llint_derivation_tally.sh) `<total>`: 同じ問いを 2 つのモデルに `<times>` 回ずつ聞き、数える。全部が「導ける」の推論だけが通る
 2. [bin/llint_premise_screen.sh](bin/llint_premise_screen.sh): 通らなかった推論の候補を、提案したのとは別のモデルでふるいにかける。足しても導けないものは見せない。ヒトの前提を使わずに導けるものには「推論の言い直しかもしれない」と印を付ける

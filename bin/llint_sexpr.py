@@ -122,6 +122,15 @@ def resolve(t):
     return [t[0]] + [resolve(c) for c in children(t)]
 
 
+def annotate(t):
+    """REF を「本文の語〔＝指示先〕」にした木。指示先に置き換えると文が壊れることがあるので、読む文にはこちらを使う。"""
+    if is_terminal(t):
+        return t
+    if label(t) == "REF":
+        return [Sym("PHRASE"), annotate(children(t)[0]), ["〔＝" + surface(resolve(children(t)[1])) + "〕"]]
+    return [t[0]] + [annotate(c) for c in children(t)]
+
+
 def surface(t):
     """人間が読むための文。語をそのままつなぐ(日本語は空白なし。英数字どうしの間だけ空白)。"""
     out = ""

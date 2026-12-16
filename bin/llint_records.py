@@ -19,6 +19,7 @@
 #     and         [A, B, ...]  すべてそろって 1 つの単位(「A かつ B ならば C」の A かつ B)。2 つ以上
 #     doc         [...]        文書全体。0〜1 個で、ほかのグラフの子にはならない。あれば、すべてのノードが doc から
 #                              辿れなければならない。無ければ、どのグラフの子でもないノードを並べたものを根とみなす(root())
+#   conn(省略可): 関係を張るもとになった本文の接続表現(「たら」など)。読み方を問うときに使う
 #   子は命題でも命題グラフでもよい: [d3, g1] の supports は「g1 という矢印(X ならば Y)」を d3 が支える。
 #   同じノードが複数のグラフの子になってよい(木ではなく有向非巡回グラフ)。id は命題とグラフを通して一意。循環は不可
 # 命題は厳密に定義しない(一致判定はアバウトに行う)。
@@ -93,7 +94,7 @@ def parse_lines(lines, source):
                 raise RecordError(f"{at}: and has 2 or more members")
             if len(set(members)) != len(members):
                 raise RecordError(f"{at}: a member appears twice")
-            graphs[rid] = {"id": rid, "type": gtype, "members": list(members)}
+            graphs[rid] = {"id": rid, "type": gtype, "members": list(members), **({"conn": r["conn"]} if r.get("conn") else {})}
         elif kind == "rel":
             raise RecordError(f"{at}: kind rel was replaced by kind graph "
                               '({"kind":"graph","id":...,"type":...,"members":[from, to]})')

@@ -36,9 +36,9 @@ def main():
         sys.exit(1)
     props, graphs, order, unknown = [], [], [], []
 
-    def add_graph(gtype, members):
+    def add_graph(gtype, members, conn=None):
         gid = f"g{len(graphs) + 1}"
-        graphs.append({"kind": "graph", "id": gid, "type": gtype, "members": members})
+        graphs.append({"kind": "graph", "id": gid, "type": gtype, "members": members, **({"conn": conn} if conn else {})})
         order.append(gid)
         return gid
 
@@ -92,7 +92,7 @@ def main():
             for c2, s2, i2 in inner:
                 link(c2, s2, dst, i2)  # 矢印が張れないときは、支える節を矢印の先に直接つなぐ
             return
-        rid = add_graph(rtype, [src, dst])
+        rid = add_graph(rtype, [src, dst], conn if conn != "-" else None)
         for c2, s2, i2 in inner:
             link(c2, s2, rid, i2)
 
