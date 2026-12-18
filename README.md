@@ -141,6 +141,9 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 9. [bin/llint_wm_serve.sh](bin/llint_wm_serve.sh): 芯の試作（Python。あとで C++ に移す）。命令を 1 行 1 つの S 式で stdin から受け、答えを 1 行 1 つの S 式で stdout に返す。GUI・CLI・AI が同じ入口を使う  
    - 今ある命令: `(LOAD ("path"))` → `(OK ("名前") ("根の数"))`、`(SHOW)` → `(GRAPH ("名前") ("提案者") ("署名者") (ROOTS ("n1") ...) (PROP ("n1") ("度合い") 木) (IF ("n3") ("n1") ("n2")) ...)`  
    - 誤りは `(ERROR ("..."))` を返して続ける。ハンドルはこのプロセスの間だけ有効で、同じ中身のノードは同じハンドルになる  
+11. [bin/llint_review.sh](bin/llint_review.sh): 命題の一覧を、エクスプローラーの形の画面（ブラウザー、127.0.0.1 だけ）でヒトに見せ、まだ認めていない命題に「認める・直す・あとで・どれでもない」で答えてもらう。答えは 1 つずつ記録（JSON Lines、追記だけ）に足す。左に節と命題の木（支える理由も開ける）、右に中身と前に認めた文との違い。選ぶ前に AI の推奨は見せない  
+    - 1 行ずつの署名: 今の文を認めた記録がある行だけが「認めた」。文を直すと、その行だけが次に聞かれる（2026-12-18、山田の決定。一括で読むのが重かったため）  
+    - [bin/llint_review_status.sh](bin/llint_review_status.sh): 記録から命題ごとの状態（ok・changed・new）を出す。試験は [bin/llint_review_test.sh](bin/llint_review_test.sh)  
 10. [bin/llint_wm_explore.sh](bin/llint_wm_explore.sh): 命題グラフを見るだけの GUI（Tk。WSLg で Windows の画面に窓を出す）。stdin から `(GRAPH ...)` を受けて描く  
     - 左のペイン: 命題の木を縦に並べる（エクスプローラーの左ペイン）。◆ は木の中の 2 か所以上に出るノード  
     - 右のペイン: クリックしたノードの中身を、ヒトの木の描き方で描く。命題なら語のまとまりの木、関係なら子の命題とその語の木。上に文（関係は読み下した文）・主張の度合い・出現の数  

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLint Explorer — 命題を読む</title>
+<style>
+:root{
+  --bg:#f4f6f8; --pane:#ffffff; --ink:#1f2328; --sub:#5d6873; --line:#dde3e9; --hover:#f0f4f8;
+  --accent:#0b6bcb; --accent-soft:#e6f0fb;
+  --ok:#1a7f37; --ok-soft:#e5f4e9; --chg:#b35900; --chg-soft:#fff1dc; --new:#8250df; --new-soft:#f1eafd;
+  --none:#cf222e; --none-soft:#ffebe9; --later:#6e7781;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:18px;padding:12px 22px;background:var(--pane);border-bottom:1px solid var(--line)}
+.logo{font-weight:800;font-size:19px;letter-spacing:.02em}
+.logo b{color:var(--accent)}
+.doc{font-size:14px;color:var(--sub)}
+.doc strong{color:var(--ink)}
+.spacer{flex:1}
+.legend{display:flex;gap:14px;font-size:12.5px;color:var(--sub)}
+.legend span{display:flex;align-items:center;gap:5px}
+.prog{display:flex;align-items:center;gap:10px;font-size:13.5px;color:var(--sub)}
+.track{width:140px;height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.fill{height:100%;background:var(--accent);border-radius:99px;transition:width .35s}
+.btn{font:inherit;font-size:14px;font-weight:700;padding:8px 16px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--sub);border:1.5px solid var(--line)}
+.wrap{flex:1;display:grid;grid-template-columns:minmax(300px,36%) 1fr;min-height:0}
+nav{background:var(--pane);border-right:1px solid var(--line);overflow:auto;padding:10px 0 40px}
+.sec{margin:2px 0}
+.sec>.row{font-weight:700;font-size:14px;color:var(--ink)}
+.row{display:flex;align-items:center;gap:8px;padding:5px 14px;cursor:pointer;font-size:13.5px;line-height:1.5;border-left:3px solid transparent;user-select:none}
+.row:hover{background:var(--hover)}
+.row.sel{background:var(--accent-soft);border-left-color:var(--accent)}
+.tw{width:14px;color:var(--sub);flex:none;text-align:center;transition:transform .15s;font-size:11px}
+.tw.open{transform:rotate(90deg)}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.dot.ok{background:var(--ok)} .dot.changed{background:var(--chg)} .dot.new{background:var(--new)} .dot.none{background:var(--none)} .dot.later{background:var(--later)} .dot.fix{background:var(--chg)}
+.lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.cnt{font-size:11.5px;font-weight:700;color:#fff;background:var(--chg);border-radius:99px;padding:0 7px}
+.kids{display:none}
+.kids.open{display:block}
+.kids .row{padding-left:36px}
+.kids .kids .row{padding-left:58px;color:var(--sub)}
+main{overflow:auto;padding:28px 36px 60px}
+.crumb{font-size:13px;color:var(--sub);margin-bottom:14px}
+.crumb b{color:var(--ink)}
+.card{background:var(--pane);border:1px solid var(--line);border-radius:18px;padding:26px 30px;box-shadow:0 1px 3px rgba(31,35,40,.05)}
+.meta{display:flex;gap:8px;align-items:center;font-size:12.5px;margin-bottom:12px}
+.chip{padding:2px 11px;border-radius:99px;background:#eef1f4;color:var(--sub);font-weight:700}
+.chip.rule{background:var(--accent-soft);color:var(--accent)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)} .chip.changed{background:var(--chg-soft);color:var(--chg)} .chip.new{background:var(--new-soft);color:var(--new)}
+.id{font-family:ui-monospace,Consolas,monospace;color:var(--sub)}
+.text{font-size:22px;font-weight:650;line-height:1.7}
+.text .fr{color:#8b949e;font-weight:500}
+.text code{font-size:.8em;background:#f3f5f7;padding:1px 6px;border-radius:6px}
+.see{margin-top:8px;font-size:13.5px;color:var(--sub)}
+.diff{margin-top:16px;font-size:14px;line-height:1.8;padding:12px 16px;border-radius:12px;background:#f7f8fa;color:var(--sub)}
+.diff del{color:var(--none);background:var(--none-soft);text-decoration:line-through}
+.diff ins{color:var(--ok);background:var(--ok-soft);text-decoration:none}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:22px}
+.choices button{font:inherit;font-size:15px;font-weight:700;padding:13px 6px;border-radius:13px;border:1.5px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;transition:all .15s}
+.choices button small{display:block;font-size:11px;font-weight:500;color:var(--sub)}
+.choices button:disabled{opacity:.5;cursor:wait}
+.choices button:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(31,35,40,.08)}
+.choices .ok:hover{border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+.choices .fix:hover,.choices .fix.on{border-color:var(--chg);background:var(--chg-soft);color:var(--chg)}
+.choices .later:hover{border-color:var(--later);background:#f3f4f6}
+.choices .none:hover,.choices .none.on{border-color:var(--none);background:var(--none-soft);color:var(--none)}
+.edit{display:none;margin-top:12px}
+.edit.open{display:block}
+.edit textarea{width:100%;min-height:90px;font:inherit;font-size:16px;line-height:1.7;padding:12px 14px;border-radius:12px;border:1.5px solid var(--chg);outline:none}
+.edit .hint{font-size:12.5px;color:var(--sub);margin-top:6px}
+.done{margin-top:18px;font-weight:700;font-size:14px}
+.rel{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.rel .box{background:var(--pane);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.rel h4{margin:0 0 8px;font-size:13px;color:var(--sub)}
+.rel a{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;line-height:1.55;color:var(--ink);text-decoration:none;padding:5px 0;cursor:pointer}
+.rel a:hover{color:var(--accent)}
+.rel a .dot{margin-top:6px}
+.rel .empty{font-size:13px;color:#9aa4ae}
+footer{font-size:12px;color:var(--sub);padding:8px 22px;border-top:1px solid var(--line);background:var(--pane);display:flex;gap:18px}
+.over{position:fixed;inset:0;background:rgba(244,246,248,.96);display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:9}
+.over.on{display:flex}
+.over h2{margin:0;font-size:26px}
+.over p{margin:0;color:var(--sub)}
+.err{color:var(--none);font-size:13px;margin-top:10px}
+kbd{font-family:inherit;font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fff}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">L<b>L</b>int Explorer</div>
+  <div class="doc"><strong id="title"></strong>　署名者 <span id="signer"></span></div>
+  <div class="spacer"></div>
+  <div class="legend"><span><i class="dot ok"></i>認めた</span><span><i class="dot changed"></i>変わった</span><span><i class="dot new"></i>新しい</span></div>
+  <div class="prog"><div class="track"><div class="fill" id="fill"></div></div><span id="progtxt"></span></div>
+  <button class="btn ghost" id="next">次のまだへ <kbd>J</kbd></button>
+  <button class="btn ghost" id="abort">途中でやめる</button>
+  <button class="btn" id="finish">終える</button>
+</header>
+<div class="over" id="over"><h2 id="overh"></h2><p id="overp"></p></div>
+<div class="wrap">
+  <nav id="tree"></nav>
+  <main id="view"></main>
+</div>
+<footer><span><kbd>Y</kbd> 認める</span><span><kbd>E</kbd> 直す</span><span><kbd>L</kbd> あとで</span><span><kbd>N</kbd> どれでもない</span><span><kbd>J</kbd> 次のまだへ</span><span>答えは 1 つずつ記録に足され、消えません。途中でやめても、次は続きから始まります</span></footer>
+<script>
+const D = __DATA__;
+const S = Object.assign({}, D.status);
+const answered = {};
+const parentsOf = {};
+for (const [c, ps] of Object.entries(D.supports)) for (const p of ps) (parentsOf[p] ||= []).push(c);
+const order = D.sections.flatMap(s => s.ids);
+const pending = id => S[id] === "changed" || S[id] === "new";
+const post = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(Object.assign({t: D.token}, body))});
+let finished = false;
+const short = t => t.length > 34 ? t.slice(0, 34) + "…" : t;
+const esc = t => t.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])).replace(/`([^`]+)`/g, "<code>$1</code>");
+let sel = null;
+
+document.getElementById("title").textContent = D.title;
+document.getElementById("signer").textContent = D.signer;
+
+function tree() {
+  const nav = document.getElementById("tree"); nav.innerHTML = "";
+  for (const s of D.sections) {
+    const n = s.ids.filter(pending).length;
+    const sec = document.createElement("div"); sec.className = "sec";
+    const open = n > 0 || s.ids.includes(sel);
+    sec.innerHTML = `<div class="row"><span class="tw ${open ? "open" : ""}">▶</span><span class="lbl">${s.name}</span>${n ? `<span class="cnt">${n}</span>` : ""}</div>`;
+    const kids = document.createElement("div"); kids.className = "kids" + (open ? " open" : "");
+    for (const id of s.ids) kids.appendChild(node(id, 1));
+    sec.firstChild.onclick = () => { kids.classList.toggle("open"); sec.querySelector(".tw").classList.toggle("open"); };
+    sec.appendChild(kids); nav.appendChild(sec);
+  }
+  progress();
+}
+function node(id, depth) {
+  const p = D.props[id], wrap = document.createElement("div");
+  const sup = D.supports[id] || [];
+  const r = document.createElement("div"); r.className = "row" + (id === sel ? " sel" : ""); r.dataset.id = id;
+  r.innerHTML = `<span class="tw">${sup.length && depth < 2 ? "▶" : ""}</span><i class="dot ${S[id]}"></i><span class="lbl">${short(p.text)}</span>`;
+  wrap.appendChild(r);
+  if (sup.length && depth < 2) {
+    const k = document.createElement("div"); k.className = "kids";
+    for (const c of sup) k.appendChild(node(c, depth + 1));
+    r.querySelector(".tw").onclick = e => { e.stopPropagation(); k.classList.toggle("open"); r.querySelector(".tw").classList.toggle("open"); };
+    wrap.appendChild(k);
+  }
+  r.onclick = () => show(id);
+  return wrap;
+}
+function diff(a, b) {
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return esc(a.slice(0, i)) + `<del>${esc(a.slice(i, a.length - j))}</del><ins>${esc(b.slice(i, b.length - j))}</ins>` + esc(a.slice(a.length - j));
+}
+function show(id) {
+  sel = id; const p = D.props[id];
+  const sec = D.sections.find(s => s.ids.includes(id));
+  const st = S[id], label = {ok:"認めた", changed:"変わった", new:"新しい", fix:"直した", later:"あとで", none:"どれでもない"}[st];
+  const body = p.kind === "rule" ? `<span class="fr">目的に適うには、</span>${esc(p.text)}<span class="fr">ことが要る。</span>` : esc(p.text) + "。";
+  const link = x => `<a data-go="${x}"><i class="dot ${S[x]}"></i><span>${esc(short(D.props[x].text))}</span></a>`;
+  const up = D.supports[id] || [], down = parentsOf[id] || [];
+  document.getElementById("view").innerHTML = `
+    <div class="crumb">${D.title} › <b>${sec.name}</b></div>
+    <div class="card">
+      <div class="meta"><span class="chip ${p.kind === "rule" ? "rule" : ""}">${{rule:"規則", fact:"事実", permit:"許可"}[p.kind]}</span><span class="chip ${st}">${label}</span><span class="id">${id}</span></div>
+      <div class="text">${body}</div>
+      ${p.see ? `<div class="see">判例: ${esc(p.see)}</div>` : ""}
+      ${D.prev[id] ? `<div class="diff">前に認めた文との違い:<br>${diff(D.prev[id], p.text)}</div>` : ""}
+      ${pending(id) ? `<div class="choices">
+        <button class="ok" data-a="ok">認める<small>Y</small></button>
+        <button class="fix" data-a="fix">直す<small>E</small></button>
+        <button class="later" data-a="later">あとで<small>L</small></button>
+        <button class="none" data-a="none">どれでもない<small>N</small></button></div>
+        <div class="edit"><textarea>${p.text}</textarea><div class="hint">直した文は、あなたの言葉として記録されます。<kbd>Ctrl</kbd>+<kbd>Enter</kbd> で確定、<kbd>Esc</kbd> で選び直し。</div></div>`
+      : `<div class="done" style="color:${st === "ok" ? "var(--ok)" : "var(--sub)"}">${st === "ok" ? "✓ 認めた文です" : "答え: " + label}${p.fixed ? `<div class="diff">直した文:<br>${diff(p.text, p.fixed)}</div>` : ""}</div>`}
+    </div>
+    <div class="rel">
+      <div class="box"><h4>この命題を支える理由</h4>${up.map(link).join("") || '<div class="empty">ありません</div>'}</div>
+      <div class="box"><h4>この命題が支えるもの</h4>${down.map(link).join("") || '<div class="empty">ありません</div>'}</div>
+    </div>`;
+  document.querySelectorAll("[data-go]").forEach(a => a.onclick = () => show(a.dataset.go));
+  document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => answer(b.dataset.a));
+  tree();
+  const r = document.querySelector(`.row[data-id="${id}"]`); if (r) r.scrollIntoView({block: "nearest"});
+}
+function answer(a) {
+  if (!pending(sel)) return;
+  if (a === "fix" || a === "none") {
+    const ed = document.querySelector(".edit"); ed.classList.add("open");
+    document.querySelectorAll(".choices button").forEach(b => b.classList.toggle("on", b.dataset.a === a));
+    const ta = ed.querySelector("textarea"); ta.focus();
+    ta.onkeydown = e => {
+      if (e.key === "Escape") { ed.classList.remove("open"); document.querySelectorAll(".choices button").forEach(b => b.classList.remove("on")); }
+      if (e.key === "Enter" && e.ctrlKey) send(a, ta.value.trim());
+    };
+    return;
+  }
+  send(a, "");
+}
+async function send(a, text) {
+  const id = sel, p = D.props[id];
+  if (a === "fix" && (!text || text === p.text)) { flash("直すときは、文を変えてください。"); return; }
+  document.querySelectorAll(".choices button").forEach(b => b.disabled = true);
+  try {
+    const r = await post("/answer", {id, answer: a, new_text: text});
+    if (!r.ok) throw new Error((await r.json()).result || r.status);
+    S[id] = a; if (a === "fix") D.props[id] = Object.assign({}, p, {fixed: text});
+    nextPending();
+  } catch (e) {
+    flash("記録できませんでした: " + e.message + "（端末の道具が止まっていないか確かめてください）");
+    document.querySelectorAll(".choices button").forEach(b => b.disabled = false);
+  }
+}
+function flash(msg) {
+  const c = document.querySelector(".card"); let e = c.querySelector(".err");
+  if (!e) { e = document.createElement("div"); e.className = "err"; c.appendChild(e); }
+  e.textContent = msg;
+}
+async function end(path) {
+  const left = order.filter(pending).length;
+  if (path === "/finish" && left && !confirm(`まだ ${left} 件あります。ここでやめますか？`)) return;
+  await post(path, {});
+  finished = true;
+  document.getElementById("overh").textContent = path === "/finish" && !left ? "全部に答えました" : "途中でやめました";
+  document.getElementById("overp").textContent = "この画面は閉じてかまいません。続きは端末に出ています。";
+  document.getElementById("over").classList.add("on");
+}
+function nextPending() {
+  const i = order.indexOf(sel);
+  const n = [...order.slice(i + 1), ...order.slice(0, i + 1)].find(pending);
+  show(n || sel);
+  if (!n) flash("まだの命題は、もうありません。右上の「終える」を押してください。");
+}
+function progress() {
+  const total = Object.keys(D.status).filter(k => D.status[k] !== "ok").length;
+  const left = order.filter(pending).length;
+  document.getElementById("fill").style.width = (total ? (total - left) / total * 100 : 100) + "%";
+  document.getElementById("progtxt").textContent = `${total - left} / ${total}`;
+}
+document.getElementById("next").onclick = nextPending;
+document.getElementById("finish").onclick = () => end("/finish");
+document.getElementById("abort").onclick = () => end("/abort");
+window.addEventListener("pagehide", () => { if (!finished) navigator.sendBeacon("/closed", JSON.stringify({t: D.token})); });
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA") return;
+  const k = e.key.toLowerCase();
+  if (k === "j") nextPending();
+  if (k === "y") answer("ok"); if (k === "e") answer("fix"); if (k === "l") answer("later"); if (k === "n") answer("none");
+});
+show(order.find(pending));
+</script>
+</body>
+</html>
