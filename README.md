@@ -159,6 +159,17 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
     - 例: `bin/llint_wm_check.sh examples/software_install.wm 0.6 embed tsv < examples/ffmpeg_doc.props.jsonl`  
 14. [bin/llint_check_compare.sh](bin/llint_check_compare.sh) `<wm.jsonl> <wm> <threshold> <text|tree|embed>`: 同じ文書を新旧 2 形式の .wm で検査し、食い違いだけを出す（DJC）。検査器を C++ に移すときの基準にもなる  
 
+### 3.0 憲法への入口（2026-12-19、山田喜三郎の方針）
+
+ほかの主体は、憲法を直接開かず、LLint を通して受け取る。日々の解釈は各主体（Ghost など）がする。食い違いの決着は LLint がつけ、2 つのモデルで割れたらヒトが決める。  
+渡すのは写し（キャッシュ）で、正本は署名した一覧。正本を変えたら発行し直す。  
+
+1. [bin/llint_cache_issue.sh](bin/llint_cache_issue.sh) `<CLAUDE.md> <wm.jsonl> <accept.jsonl> <model_a> <model_b> <cache_dir>`: 全部の行をヒトが認めているかを確かめ、写しを発行する（決定的）。見出しと例の行には署名が無いので、stderr に並べてヒトに見せる  
+2. [bin/llint_cache_check.sh](bin/llint_cache_check.sh) `<cache_dir>`: 写しが発行したときのままかを確かめる（決定的）。正本が新しくなったかは見ない  
+3. [bin/llint_answer_check.sh](bin/llint_answer_check.sh) `<cache_dir>`: 答えを憲法と照らす（LLM 2 つ）。2 つとも挙げれば `conflict`、1 つだけなら `split`  
+
+結果（2026-12-19、Sonnet と Opus で各 1 回、[examples/answer_check_controls.jsonl](examples/answer_check_controls.jsonl)）: 憲法に背いた答え 4 つは、どれも `conflict` で見つけた。背いていないつもりの答え 4 つのうち、3 つは指摘なし。残る 1 つ（g1）には `conflict` が 2 件出た（確かめていない営業日を書いていたので、見本の方の誤りと見る）。1 つ 3〜8 秒。`split` は 1 つの答えに最大 6 件出て、ほとんどが Sonnet だけの指摘だった。見本は AI が作ったもので、数も少ない。  
+
 ### 3.1 試作: 「導けるか」を LLM 2 つに問う（2026-12-16、ヒトの承認）
 
 一致判定 `embed` は近さを測るだけで、前提から導けるかを見ない（§6 の 8）。記事 082 の推論 8 つは、どれも近さ 0.60〜0.72 で、7 つがしきい値 0.6 で前提につながった。そこで、前提の全部と X から Y が導けるかを LLM に問う。検査器とはまだつないでいない。
