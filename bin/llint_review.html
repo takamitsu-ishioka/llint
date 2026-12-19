@@ -14,7 +14,8 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:18px;padding:12px 22px;background:var(--pane);border-bottom:1px solid var(--line)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:12px 22px;background:var(--pane);border-bottom:1px solid var(--line)}
+header .btn{flex:none;white-space:nowrap}
 .logo{font-weight:800;font-size:19px;letter-spacing:.02em}
 .logo b{color:var(--accent)}
 .doc{font-size:14px;color:var(--sub)}
