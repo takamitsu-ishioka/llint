@@ -29,12 +29,12 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "llint_case_r
 
 
 def answer(req):
-    i, v, reading = req.get("id"), req.get("verdict"), req.get("reading", "")
-    if i not in pending or v not in ("breaks", "fine", "unsure", "none") or not isinstance(reading, str):
+    i, v, reading, wish = req.get("id"), req.get("verdict"), req.get("reading", ""), req.get("wish", "")
+    if i not in pending or v not in ("breaks", "fine", "unsure", "none") or not isinstance(reading, str) or not isinstance(wish, str) or (wish.strip() and v != "none"):
         return 400
     c = cases[i]
     rec = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "signer": signer, "case": i, "rule": c["rule"], "verdict": v,
-           "reading": " ".join(reading.split()), "question": c["question"], "answer": c["answer"], "models": c.get("models", [])}
+           "reading": " ".join(reading.split()), **({"wish": " ".join(wish.split())} if wish.strip() else {}), "question": c["question"], "answer": c["answer"], "models": c.get("models", [])}
     with lock:
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -81,7 +81,8 @@ while not done.wait(1):
     if closed_at[0] and time.time() - closed_at[0] > 10: break   # 画面を閉じて 10 秒戻らなければ、やめたとみなす
 srv.shutdown()
 left = len(pending) - len(answered)
+wishes = sum("wish" in r for r in answered.values())
 read = sum(bool(r["reading"]) and r["verdict"] in ("breaks", "fine") for r in answered.values())
-print(f"llint_case_review: {len(answered)} answered, {left} left, {read} with a reading. Next: "
-      + ("run the same command again to continue" if left else "build the precedents with llint_precedent_build.sh, then issue the copy again" if read else "nothing; no reading was written"), file=sys.stderr)
+print(f"llint_case_review: {len(answered)} answered, {left} left, {read} with a reading, {wishes} with a wish. Next: "
+      + ("run the same command again to continue" if left else "build the precedents with llint_precedent_build.sh, then issue the copy again" if read else "use the wishes to fix the constitution or the instructions" if wishes else "nothing; no reading was written"), file=sys.stderr)
 sys.exit(1 if left else 0)

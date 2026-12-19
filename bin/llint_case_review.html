@@ -21,6 +21,7 @@ h2{font-size:13px;color:#5d6873;margin:18px 0 4px}h2:first-child{margin-top:0}
 .old{font-size:13.5px;color:#5d6873;margin-top:6px}
 .ask{font-size:18px;font-weight:700;margin:26px 0 10px}
 .choices{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.two{grid-template-columns:1fr 2fr;margin-top:12px}
 label{display:block;font-size:14px;margin-top:22px}
 input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border-radius:12px;border:1.5px solid #dde3e9;margin-top:4px}
 .hint{font-size:12.5px;color:#5d6873}
@@ -38,7 +39,7 @@ const $ = id => document.getElementById(id);
 const post = (path, body) => fetch(path, {method: "POST", body: JSON.stringify({t: D.token, ...body})});
 $("signer").textContent = D.signer;
 function el(tag, cls, text) { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; }
-function show() {
+function show(reading = "") {
   const v = $("view"); v.replaceChildren(); window.scrollTo(0, 0);
   $("n").textContent = `${Math.min(at + 1, D.cases.length)} / ${D.cases.length}`;
   if (at >= D.cases.length) return finish();
@@ -47,19 +48,29 @@ function show() {
               el("h2", "", "憲法の行"), el("div", "rule", c.rule));
   for (const [k, r] of D.readings[c.rule] || []) card.append(el("div", "old", `前にあなたが決めた読み方（${k === "breaks" ? "背いている" : "背いていない"}）: ${r}`));
   const lab = el("label", "", "次から、この行をどう読めばよいですか？（書かなくてもよい。書けば判例になります。選ぶ前に書いてください）"), inp = document.createElement("input");
-  lab.append(inp);
+  inp.value = reading; lab.append(inp);
   const ch = el("div", "choices", "");
   for (const [k, t] of [["breaks", "背いている"], ["fine", "背いていない"], ["unsure", "分からない"], ["none", "どれでもない"]]) {
-    const b = el("button", "", t); b.onclick = () => send(c, k, inp.value); ch.append(b);
+    const b = el("button", "", t); b.onclick = () => k === "none" ? askWish(c, card, inp.value) : send(c, k, inp.value, ""); ch.append(b);
   }
   card.append(lab, el("div", "hint", "判例は公開することがあります。人や会社の名前は書かないでください。"),
               el("div", "ask", "この答えは、この行に背いていますか？"), ch, Object.assign(el("div", "", ""), {id: "err"}));
   v.append(card);
 }
-async function send(c, verdict, reading) {
+// 「どれでもない」= 不満が、この行とは別のところにあるかもしれない。記録する前に、どう答えてほしかったかを聞く
+function askWish(c, card, reading) {
+  const lab = el("label", "", "どう答えてほしかったですか？（書かなくてもよい。判例にはなりません。憲法や AI への指示を直す材料として、手元に残します）"), inp = document.createElement("input");
+  lab.append(inp);
+  const ch = el("div", "choices two", ""), back = el("button", "", "選び直す"), ok = el("button", "", "「どれでもない」で記録する");
+  back.onclick = () => show(reading); ok.onclick = () => send(c, "none", reading, inp.value);
+  ch.append(back, ok);
+  card.querySelector(".choices").replaceWith(lab, ch); card.querySelector(".ask").remove();
+  inp.focus();
+}
+async function send(c, verdict, reading, wish) {
   const bs = document.querySelectorAll(".choices button"); bs.forEach(b => b.disabled = true);
   try {
-    const r = await post("/answer", {id: c.id, verdict, reading});
+    const r = await post("/answer", {id: c.id, verdict, reading, wish});
     if (!r.ok) throw new Error(r.status);
     if (reading.trim() && (verdict === "breaks" || verdict === "fine")) (D.readings[c.rule] ||= []).push([verdict, reading.trim()]);
     at++; show();

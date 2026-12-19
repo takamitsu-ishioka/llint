@@ -167,7 +167,7 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 1. [bin/llint_cache_issue.sh](bin/llint_cache_issue.sh) `<CLAUDE.md> <wm.jsonl> <accept.jsonl> <precedents.jsonl> <model_a> <model_b> <cache_dir>`: 全部の行をヒトが認めているかを確かめ、写しを発行する（決定的）。見出しと例の行には署名が無いので、stderr に並べてヒトに見せる  
 2. [bin/llint_cache_check.sh](bin/llint_cache_check.sh) `<cache_dir>`: 写しが発行したときのままかを確かめる（決定的）。正本が新しくなったかは見ない  
 3. [bin/llint_answer_check.sh](bin/llint_answer_check.sh) `<cache_dir>`: 答えを憲法と照らす（LLM 2 つ）。2 つとも挙げれば `conflict`、1 つだけなら `split`  
-4. [bin/llint_case_review.sh](bin/llint_case_review.sh) `<cases.jsonl> <rulings.jsonl> <signer> <port>`: 食い違いの記録を 1 件ずつ画面で見せ、「この答えは、この行に背いていますか？」とヒトに聞く。「読み方」を 1 行書けば判例になる。どのモデルが指摘したかは、選ぶ前に見せない。試験は [bin/llint_case_review_test.sh](bin/llint_case_review_test.sh)  
+4. [bin/llint_case_review.sh](bin/llint_case_review.sh) `<cases.jsonl> <rulings.jsonl> <signer> <port>`: 食い違いの記録を 1 件ずつ画面で見せ、「この答えは、この行に背いていますか？」とヒトに聞く。「読み方」を 1 行書けば判例になる。「どれでもない」なら「どう答えてほしかったか」も聞き、判例にはせず、憲法や指示を直す材料として残す。どのモデルが指摘したかは、選ぶ前に見せない。試験は [bin/llint_case_review_test.sh](bin/llint_case_review_test.sh)  
 5. [bin/llint_precedent_build.sh](bin/llint_precedent_build.sh): ヒトの決定から、判例（憲法の行・背いたか・読み方）だけを取り出す（決定的）。質問と答えの文は入れない。これを 1 に渡して発行し直すと、次から 3 がその読み方に従う  
 
 結果（2026-12-19、Sonnet と Opus で各 1 回、[examples/answer_check_controls.jsonl](examples/answer_check_controls.jsonl)）: 憲法に背いた答え 4 つは、どれも `conflict` で見つけた。背いていないつもりの答え 4 つのうち、3 つは指摘なし。残る 1 つ（g1）には `conflict` が 2 件出た（確かめていない営業日を書いていたので、見本の方の誤りと見る）。1 つ 3〜8 秒。`split` は 1 つの答えに最大 6 件出て、ほとんどが Sonnet だけの指摘だった。見本は AI が作ったもので、数も少ない。  

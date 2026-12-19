@@ -1,5 +1,5 @@
 # llint_case_review.sh・llint_precedent_build.sh から読む。件の番号の付け方と、生きている決定の選び方。
-# 決定の 1 行: {"ts", "signer", "case", "rule", "verdict": breaks|fine|unsure|none, "reading", "question", "answer", "models"}
+# 決定の 1 行: {"ts", "signer", "case", "rule", "verdict": breaks|fine|unsure|none, "reading", "wish"（none で書いたときだけ）, "question", "answer", "models"}
 import hashlib, json
 
 

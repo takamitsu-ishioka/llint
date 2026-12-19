@@ -29,6 +29,7 @@ ok "the page does not show which model pointed it out" 'grep -q 答え一 "$W/pa
 ok "a closing tag in an answer does not break the page" '[ "$(grep -c "</script>" "$W/page")" = 1 ]'
 ok "wrong token: no page, no answer" '[ "$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$P/?t=x")" = 404 ] && [ "$(post /answer "{\"t\":\"x\",\"id\":\"$A\",\"verdict\":\"fine\"}")" = 403 ]'
 ok "unknown verdict and unknown case are refused" '[ "$(say "$A" yes x)" = 400 ] && [ "$(say nothing fine x)" = 400 ] && [ ! -e "$W/rulings" ]'
+ok "a wish is taken only with none" '[ "$(post /answer "{\"t\":\"$TOK\",\"id\":\"$A\",\"verdict\":\"fine\",\"wish\":\"聞き返して\"}")" = 400 ] && [ ! -e "$W/rulings" ]'
 say "$A" fine "読み方 甲" >/dev/null; say "$B" breaks "" >/dev/null; say "$C" unsure "迷った" >/dev/null; say "$Z" fine "読み方 丁" >/dev/null
 post /finish "{\"t\":\"$TOK\"}" >/dev/null; wait $PID; rc=$?
 ok "all answered: exit 0" '[ $rc = 0 ] && [ "$(wc -l < "$W/rulings")" = 4 ]'
@@ -40,9 +41,14 @@ ok "the earlier reading of the same row is shown" 'grep -q "読み方 甲" "$W/p
 post /finish "{\"t\":\"$TOK\"}" >/dev/null; wait $PID; rc=$?
 ok "stopped halfway: exit 1" '[ $rc = 1 ]'
 
+start
+post /answer "{\"t\":\"$TOK\",\"id\":\"$C\",\"verdict\":\"none\",\"reading\":\"\",\"wish\":\"聞き返して\"}" >/dev/null
+post /finish "{\"t\":\"$TOK\"}" >/dev/null; wait $PID; rc=$?
+ok "none with a wish is recorded and settles the case" '[ $rc = 0 ] && tail -1 "$W/rulings" | grep -q "\"wish\": \"聞き返して\"" && [ "$(grep -c wish "$W/rulings")" = 1 ] && grep -q "1 with a wish" "$W/err"'
+
 "$SCRIPT_DIR/llint_precedent_build.sh" < "$W/rulings" > "$W/prec" 2>/dev/null
 ok "only settled cases with a reading become precedents" '[ "$(wc -l < "$W/prec")" = 2 ]'
-ok "question and answer do not go out" '! grep -q -e 問い -e 答え -e 秘密 "$W/prec"'
+ok "question and answer do not go out" '! grep -q -e 問い -e 答え -e 秘密 -e 聞き返して "$W/prec"'
 sed -n 1p "$W/rulings" | sed 's/読み方 甲/読み方 乙/' > "$W/again"
 ok "a second ruling replaces the first" 'cat "$W/rulings" "$W/again" | "$SCRIPT_DIR/llint_precedent_build.sh" 2>/dev/null | { r=$(cat); [[ $r == *乙* && $r != *甲* ]]; }'
 
