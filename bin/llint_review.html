@@ -90,27 +90,30 @@ footer{font-size:12px;color:var(--sub);padding:8px 22px;border-top:1px solid var
 .over p{margin:0;color:var(--sub)}
 .err{color:var(--none);font-size:13px;margin-top:10px}
 kbd{font-family:inherit;font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fff}
+.about{background:#e6f0fb;color:#1f2328;font-size:14px;line-height:1.7;padding:9px 22px;border-bottom:1px solid #dde3e9}
+body.view .asking{display:none!important}
 </style>
 </head>
 <body>
 <header>
   <div class="logo">World<b>Model</b>Explorer</div>
-  <div class="doc"><strong id="title"></strong>　署名者 <span id="signer"></span></div>
+  <div class="doc"><strong id="title"></strong><span class="asking">　署名者 <span id="signer"></span></span></div>
   <div class="spacer"></div>
   <div class="legend"><span><i class="dot ok"></i>認めた</span><span><i class="dot changed"></i>変わった</span><span><i class="dot new"></i>新しい</span></div>
-  <div class="prog"><div class="track"><div class="fill" id="fill"></div></div><span id="progtxt"></span></div>
-  <div class="acts">
+  <div class="prog asking"><div class="track"><div class="fill" id="fill"></div></div><span id="progtxt"></span></div>
+  <div class="acts asking">
   <button class="btn ghost" id="next">次のまだへ <kbd>J</kbd></button>
   <button class="btn ghost" id="abort">途中でやめる</button>
   <button class="btn" id="finish">終える</button>
   </div>
 </header>
+<div class="about" id="about"></div>
 <div class="over" id="over"><h2 id="overh"></h2><p id="overp"></p></div>
 <div class="wrap">
   <nav id="tree"></nav>
   <main id="view"></main>
 </div>
-<footer><span><kbd>Y</kbd> 認める</span><span><kbd>E</kbd> 直す</span><span><kbd>L</kbd> あとで</span><span><kbd>N</kbd> どれでもない</span><span><kbd>J</kbd> 次のまだへ</span><span>答えは 1 つずつ記録に足され、消えません。途中でやめても、次は続きから始まります</span></footer>
+<footer class="asking"><span><kbd>Y</kbd> 認める</span><span><kbd>E</kbd> 直す</span><span><kbd>L</kbd> あとで</span><span><kbd>N</kbd> どれでもない</span><span><kbd>J</kbd> 次のまだへ</span><span>答えは 1 つずつ記録に足され、消えません。途中でやめても、次は続きから始まります</span></footer>
 <script>
 const D = __DATA__;
 const S = Object.assign({}, D.status);
@@ -127,6 +130,10 @@ let sel = null;
 
 document.getElementById("title").textContent = D.title;
 document.getElementById("signer").textContent = D.signer;
+document.getElementById("about").textContent = D.view
+  ? "AI が判断の土台にする文を、眺めるための画面です。見るだけで、何も変わりません。左の行を押すと、理由のつながりが見えます。"
+  : "AI が判断の土台にする文を、あなたが 1 行ずつ確かめる画面です。新しい行と、変わった行だけを聞きます。「認める」を押した行が、あなたの決めたことになります。";
+document.body.classList.toggle("view", !!D.view);
 
 function tree() {
   const nav = document.getElementById("tree"); nav.innerHTML = "";
@@ -176,13 +183,13 @@ function show(id) {
       <div class="text">${body}</div>
       ${p.see ? `<div class="see">判例: ${esc(p.see)}</div>` : ""}
       ${D.prev[id] ? `<div class="diff">前に認めた文との違い:<br>${diff(D.prev[id], p.text)}</div>` : ""}
-      ${pending(id) ? `<div class="choices">
+      ${pending(id) && !D.view ? `<div class="choices">
         <button class="ok" data-a="ok">認める<small>Y</small></button>
         <button class="fix" data-a="fix">直す<small>E</small></button>
         <button class="later" data-a="later">あとで<small>L</small></button>
         <button class="none" data-a="none">どれでもない<small>N</small></button></div>
         <div class="edit"><textarea>${p.text}</textarea><div class="hint">直した文は、あなたの言葉として記録されます。<kbd>Ctrl</kbd>+<kbd>Enter</kbd> で確定、<kbd>Esc</kbd> で選び直し。</div></div>`
-      : `<div class="done" style="color:${st === "ok" ? "var(--ok)" : "var(--sub)"}">${st === "ok" ? "✓ 認めた文です" : "答え: " + label}${p.fixed ? `<div class="diff">直した文:<br>${diff(p.text, p.fixed)}</div>` : ""}</div>`}
+      : `<div class="done" style="color:${st === "ok" ? "var(--ok)" : "var(--sub)"}">${st === "ok" ? "✓ 認めた文です" : D.view ? "まだ認めていない文です" : "答え: " + label}${p.fixed ? `<div class="diff">直した文:<br>${diff(p.text, p.fixed)}</div>` : ""}</div>`}
     </div>
     <div class="rel">
       <div class="box"><h4>この命題を支える理由</h4>${up.map(link).join("") || '<div class="empty">ありません</div>'}</div>
@@ -227,6 +234,7 @@ function flash(msg) {
   e.textContent = msg;
 }
 async function end(path) {
+  if (D.view) return;
   const left = order.filter(pending).length;
   if (path === "/finish" && left && !confirm(`まだ ${left} 件あります。ここでやめますか？`)) return;
   await post(path, {});
@@ -250,14 +258,14 @@ function progress() {
 document.getElementById("next").onclick = nextPending;
 document.getElementById("finish").onclick = () => end("/finish");
 document.getElementById("abort").onclick = () => end("/abort");
-window.addEventListener("pagehide", () => { if (!finished) navigator.sendBeacon("/closed", JSON.stringify({t: D.token})); });
+window.addEventListener("pagehide", () => { if (!finished && !D.view) navigator.sendBeacon("/closed", JSON.stringify({t: D.token})); });
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "TEXTAREA") return;
+  if (D.view || e.target.tagName === "TEXTAREA") return;
   const k = e.key.toLowerCase();
   if (k === "j") nextPending();
   if (k === "y") answer("ok"); if (k === "e") answer("fix"); if (k === "l") answer("later"); if (k === "n") answer("none");
 });
-show(order.find(pending));
+show(order.find(pending) || order[0]);
 </script>
 </body>
 </html>

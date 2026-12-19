@@ -61,6 +61,10 @@ start "$W/doc2.json"; post /answer "{\"t\":\"$TOK\",\"id\":\"c\",\"answer\":\"la
 start "$W/doc2.json"; post /closed "{\"t\":\"$TOK\"}" >/dev/null; wait $PID; rc=$?
 [ "$rc" = 1 ] && pass "closed with one left: exit 1" || fail "closed with one left: exit 1 (got $rc)"
 
+# 4d. 見るだけの HTML: 命題が載り、印が付き、秘密の合言葉も答えの記録も無い
+L0="$(sha256sum < "$W/log.jsonl")"; "$SCRIPT_DIR/llint_view.sh" "$W/log.jsonl" < "$W/doc2.json" > "$W/view.html" 2> "$W/verr"
+grep -q '"view": true' "$W/view.html" && grep -q 記録を残す "$W/view.html" && grep -q '"token": ""' "$W/view.html" && grep -q '3 propositions, 1 not accepted' "$W/verr" && [ "$(sha256sum < "$W/log.jsonl")" = "$L0" ] && pass "view only: a page, and no record" || fail "view only: a page, and no record: $(cat "$W/verr")"
+
 # 5. 3 回目: c を認めると、全部 ok（exit 0）。全部 ok なら、画面を開かずに exit 0
 start "$W/doc2.json"; post /answer "{\"t\":\"$TOK\",\"id\":\"c\",\"answer\":\"ok\"}" >/dev/null; post /finish "{\"t\":\"$TOK\"}" >/dev/null; wait $PID
 "$SCRIPT_DIR/llint_review_status.sh" "$W/log.jsonl" < "$W/doc2.json" >/dev/null 2>&1 && pass "all accepted: status exit 0" || fail "all accepted: status exit 0"
