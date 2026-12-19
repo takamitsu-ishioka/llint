@@ -54,6 +54,13 @@ grep -q '1 of 3 to ask' "$W/err" && pass "asks only what is not accepted" || fai
 post /abort "{\"t\":\"$TOK\"}" >/dev/null; wait $PID; rc=$?
 [ "$rc" = 1 ] && pass "abort: exit 1" || fail "abort: exit 1 (got $rc)"
 
+# 4b. 全部（c だけ）に答えてから、「終える」を押さずに画面を閉じる → 0（答えは「あとで」なので、c はまだ認めていない）
+start "$W/doc2.json"; post /answer "{\"t\":\"$TOK\",\"id\":\"c\",\"answer\":\"later\"}" >/dev/null; post /closed "{\"t\":\"$TOK\"}" >/dev/null; wait $PID; rc=$?
+[ "$rc" = 0 ] && pass "closed after answering all: exit 0" || fail "closed after answering all: exit 0 (got $rc)"
+# 4c. 答えずに閉じる → 1
+start "$W/doc2.json"; post /closed "{\"t\":\"$TOK\"}" >/dev/null; wait $PID; rc=$?
+[ "$rc" = 1 ] && pass "closed with one left: exit 1" || fail "closed with one left: exit 1 (got $rc)"
+
 # 5. 3 回目: c を認めると、全部 ok（exit 0）。全部 ok なら、画面を開かずに exit 0
 start "$W/doc2.json"; post /answer "{\"t\":\"$TOK\",\"id\":\"c\",\"answer\":\"ok\"}" >/dev/null; post /finish "{\"t\":\"$TOK\"}" >/dev/null; wait $PID
 "$SCRIPT_DIR/llint_review_status.sh" "$W/log.jsonl" < "$W/doc2.json" >/dev/null 2>&1 && pass "all accepted: status exit 0" || fail "all accepted: status exit 0"

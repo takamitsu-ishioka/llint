@@ -16,6 +16,7 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;display:flex;flex-direction:column}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:12px 22px;background:var(--pane);border-bottom:1px solid var(--line)}
 header .btn{flex:none;white-space:nowrap}
+.acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-left:auto}   /* 狭くて次の段に移っても、右端に置く */
 .logo{font-weight:800;font-size:19px;letter-spacing:.02em}
 .logo b{color:var(--accent)}
 .doc{font-size:14px;color:var(--sub)}
@@ -98,9 +99,11 @@ kbd{font-family:inherit;font-size:11px;border:1px solid var(--line);border-botto
   <div class="spacer"></div>
   <div class="legend"><span><i class="dot ok"></i>認めた</span><span><i class="dot changed"></i>変わった</span><span><i class="dot new"></i>新しい</span></div>
   <div class="prog"><div class="track"><div class="fill" id="fill"></div></div><span id="progtxt"></span></div>
+  <div class="acts">
   <button class="btn ghost" id="next">次のまだへ <kbd>J</kbd></button>
   <button class="btn ghost" id="abort">途中でやめる</button>
   <button class="btn" id="finish">終える</button>
+  </div>
 </header>
 <div class="over" id="over"><h2 id="overh"></h2><p id="overp"></p></div>
 <div class="wrap">
@@ -236,7 +239,7 @@ function nextPending() {
   const i = order.indexOf(sel);
   const n = [...order.slice(i + 1), ...order.slice(0, i + 1)].find(pending);
   show(n || sel);
-  if (!n) flash("まだの命題は、もうありません。右上の「終える」を押してください。");
+  if (!n) flash("まだの命題は、もうありません。画面の上の右端にある、青い「終える」を押してください。");
 }
 function progress() {
   const total = Object.keys(D.status).filter(k => D.status[k] !== "ok").length;

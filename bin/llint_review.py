@@ -96,10 +96,13 @@ srv = ThreadingHTTPServer(("127.0.0.1", port), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{srv.server_address[1]}/?t={token}"
 print(f"llint_review: {len(pending)} of {len(doc['props'])} to ask. Open: {url}", file=sys.stderr)
-if shutil.which("chrome.sh"):
-    subprocess.run(["chrome.sh", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+opener = shutil.which("chrome.sh") or shutil.which("browser.sh")   # browser.sh は JibunDev の道具
+if opener:
+    subprocess.run([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 while not done.wait(1):
-    if closed_at[0] and time.time() - closed_at[0] > 10:   # 画面を閉じて 10 秒戻らなければ、途中でやめたとみなす
+    if closed_at[0] and time.time() - closed_at[0] > 10:   # 画面を閉じて 10 秒戻らなければ、終えたとみなす
+        if set(pending) <= {r["id"] for r in session}:          # 全部に答えた後なら、途中ではない
+            result["code"] = 0
         break
 srv.shutdown()
 for r in session:

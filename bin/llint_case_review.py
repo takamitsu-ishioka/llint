@@ -75,8 +75,9 @@ srv = ThreadingHTTPServer(("127.0.0.1", port), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{srv.server_address[1]}/?t={token}"
 print(f"llint_case_review: {len(pending)} of {len(cases)} cases to ask. Open: {url}", file=sys.stderr)
-if shutil.which("chrome.sh"):
-    subprocess.run(["chrome.sh", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+opener = shutil.which("chrome.sh") or shutil.which("browser.sh")   # browser.sh は JibunDev の道具
+if opener:
+    subprocess.run([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 while not done.wait(1):
     if closed_at[0] and time.time() - closed_at[0] > 10: break   # 画面を閉じて 10 秒戻らなければ、やめたとみなす
 srv.shutdown()
