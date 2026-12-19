@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorldModelExplorer — 2 つの文から選ぶ</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#1f2328;font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;line-height:1.7}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:18px;padding:12px 22px;background:#fff;border-bottom:1px solid #dde3e9}
+header button{flex:none;white-space:nowrap;margin-left:auto}
+.logo{font-weight:800;font-size:19px}.logo b{color:#0b6bcb}
+.sub{font-size:14px;color:#5d6873;flex:1}
+button{font:inherit;font-weight:700;padding:12px 8px;border-radius:12px;border:1.5px solid #dde3e9;background:#fff;color:inherit;cursor:pointer}
+button:hover,button:focus-visible{border-color:#0b6bcb;background:#e6f0fb}
+button:disabled{opacity:.5}
+main{max-width:860px;margin:0 auto;padding:26px 20px 60px}
+.card{background:#fff;border:1px solid #dde3e9;border-radius:18px;padding:24px 28px}
+h2{font-size:13px;color:#5d6873;margin:18px 0 4px}h2:first-child{margin-top:0}
+.said{white-space:pre-wrap;overflow-wrap:anywhere;max-height:38vh;overflow:auto;background:#f7f8fa;border-radius:12px;padding:12px 16px;font-size:15px}
+.rule{font-size:20px;font-weight:700;border-left:4px solid #0b6bcb;padding-left:14px}
+.old{font-size:13.5px;color:#5d6873;margin-top:6px}
+.ask{font-size:18px;font-weight:700;margin:26px 0 10px}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.two{grid-template-columns:1fr 2fr;margin-top:12px}
+label{display:block;font-size:14px;margin-top:22px}
+input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border-radius:12px;border:1.5px solid #dde3e9;margin-top:4px}
+.hint{font-size:12.5px;color:#5d6873}
+#err{color:#cf222e;font-size:14px}
+@media(max-width:600px){.choices{grid-template-columns:1fr 1fr}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.side{border:1.5px solid #dde3e9;border-radius:14px;padding:14px 16px}
+.side .t{font-size:18px;font-weight:700;overflow-wrap:anywhere}
+.none{color:#5d6873;font-weight:400!important}
+.before{font-size:14px;color:#5d6873;overflow-wrap:anywhere}
+.choices.three{grid-template-columns:repeat(3,1fr);margin-top:10px}.choices.pairb{grid-template-columns:1fr 1fr}
+@media(max-width:600px){.pair{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div class="logo">World<b>Model</b>Explorer</div><div class="sub"><span id="title"></span>　<span id="signer"></span>　<span id="n"></span></div><button id="finish">終える</button></header>
+<main id="view"></main>
+<script>
+const D = __DATA__;
+let at = 0, over = false;
+const $ = id => document.getElementById(id);
+const post = (path, body) => fetch(path, {method: "POST", body: JSON.stringify({t: D.token, ...body})});
+$("title").textContent = D.title; $("signer").textContent = D.signer;
+function el(tag, cls, text) { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; }
+function btn(text, f) { const b = el("button", "", text); b.onclick = f; return b; }
+function side(head, text) {
+  const s = el("div", "side", "");
+  s.append(el("h2", "", head), text === null ? el("div", "t none", "（この行は無い）") : el("div", "t", text));
+  return s;
+}
+function show() {
+  const v = $("view"); v.replaceChildren(); window.scrollTo(0, 0);
+  $("n").textContent = `${Math.min(at + 1, D.items.length)} / ${D.items.length}`;
+  if (at >= D.items.length) return finish();
+  const c = D.items[at], card = el("div", "card", ""), pair = el("div", "pair", "");
+  pair.append(side("今のあなたの文", c.mine), side("作者の新しい文", c.theirs));
+  card.append(el("h2", "", c.place ? `場所: ${c.place}` : "場所"), el("div", "before", c.before === null ? "元は、この行はありませんでした" : `元の文: ${c.before}`), el("h2", "", ""), pair,
+              el("div", "ask", "どちらにしますか？"));
+  const a = el("div", "choices pairb", ""), b = el("div", "choices three", "");
+  a.append(btn("自分の文のまま", () => send(c, "mine", "")), btn("新しい文にする", () => send(c, "theirs", "")));
+  b.append(btn("自分で書く", () => own(c, card)), btn("あとで", () => send(c, "later", "")), btn("どれでもない", () => send(c, "none", "")));
+  card.append(a, b, el("div", "hint", "決めるまでは、今のあなたの文が使われます。「あとで」と「どれでもない」は、次にまた聞きます。"), Object.assign(el("div", "", ""), {id: "err"}));
+  v.append(card);
+}
+function own(c, card) {
+  const lab = el("label", "", "この行に入れる文"), inp = document.createElement("input"), ch = el("div", "choices two", "");
+  inp.value = c.mine ?? c.theirs ?? ""; lab.append(inp);
+  ch.append(btn("選び直す", show), btn("この文にする", () => inp.value.trim() ? send(c, "own", inp.value) : inp.focus()));
+  card.querySelector(".three").remove(); card.querySelector(".pairb").replaceWith(lab, ch); card.querySelector(".ask").remove();
+  inp.focus();
+}
+async function send(c, choice, text) {
+  const bs = document.querySelectorAll("main button"); bs.forEach(b => b.disabled = true);
+  try {
+    const r = await post("/answer", {id: c.id, choice, text});
+    if (!r.ok) throw new Error(r.status);
+    at++; show();
+  } catch (e) { $("err").textContent = "記録できませんでした（端末の道具が止まっていないか確かめてください）: " + e.message; bs.forEach(b => b.disabled = false); }
+}
+async function finish() {
+  if (over) return;
+  over = true; $("finish").disabled = true;
+  await post("/finish", {}).catch(() => {});
+  $("view").replaceChildren(el("div", "card", (at >= D.items.length ? "全部に答えました。" : "途中でやめました。残りは、次に聞きます。") + "この画面は閉じてかまいません。"));
+}
+$("finish").onclick = finish;
+window.addEventListener("pagehide", () => { if (!over) navigator.sendBeacon("/closed", JSON.stringify({t: D.token})); });
+show();
+</script>
+</body>
+</html>
