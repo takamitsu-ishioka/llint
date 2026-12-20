@@ -158,6 +158,10 @@ bin/llint_text_tree.sh sonnet < examples/ffmpeg_doc.md \
 13. [bin/llint_wm_check.sh](bin/llint_wm_check.sh) `<wm[,wm...]> <threshold> <text|tree|embed> <tsv|json>`: 文書を S 式の .wm と照合する。9・12・6 をつなぐだけの手順  
     - 例: `bin/llint_wm_check.sh examples/software_install.wm 0.6 embed tsv < examples/ffmpeg_doc.props.jsonl`  
 14. [bin/llint_check_compare.sh](bin/llint_check_compare.sh) `<wm.jsonl> <wm> <threshold> <text|tree|embed>`: 同じ文書を新旧 2 形式の .wm で検査し、食い違いだけを出す（DJC）。検査器を C++ に移すときの基準にもなる  
+15. [bin/llint_prop_tree.sh](bin/llint_prop_tree.sh) `<model>`: 命題の文（1 行 1 文）を、語のまとまりの木にする。LLM がするのは切ることとまとめることだけで、読み戻して元の文と 1 文字でも違えば捨てる  
+16. [bin/llint_wm_sexpr.sh](bin/llint_wm_sexpr.sh) `<trees.tsv>`: JSON Lines の .wm を S 式の .wm にする（決定的。12 の逆向き）。15 の木を使う  
+17. [bin/llint_wm_same.sh](bin/llint_wm_same.sh) `<a> <b>`: 2 つの世界モデルが同じ中身かを、id を使わずに比べる（決定的。JSON Lines と S 式のどちらでもよい）  
+   - 試験は `bin/llint_wm_sexpr_test.sh`。JibunDev の憲法（92 命題）は、この 3 つで S 式になった（2026-12-20）  
 
 ### 3.0 憲法への入口（2026-12-19、山田喜三郎の方針）
 

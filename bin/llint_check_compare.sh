@@ -29,6 +29,15 @@ check() {  # 指摘ありの 1 は正常。2 以上だけを誤りとする
   "$SCRIPT_DIR/llint_document_check.sh" "$1" "$2" "$3" json < "$tmp/doc.jsonl" > "$4" 2> "$tmp/err" || rc=$?
   if [ "$rc" -ge 2 ]; then cat "$tmp/err" >&2; exit 2; fi
 }
-check "$1" "$3" "$4" "$tmp/old.json"
+# 文書の命題と世界モデルの命題が同じ id(d1 など)を持つと、指摘の文の中で見分けられない。世界モデルの側に印を付けてから検査する
+python3 -c '
+import json, sys
+for l in sys.stdin:
+    if l.strip():
+        r = json.loads(l)
+        if "id" in r: r["id"] = "old:" + r["id"]
+        if "members" in r: r["members"] = ["old:" + m for m in r["members"]]
+        print(json.dumps(r, ensure_ascii=False))' < "$1" > "$tmp/old.wm.jsonl"
+check "$tmp/old.wm.jsonl" "$3" "$4" "$tmp/old.json"
 check "$tmp/new.wm.jsonl" "$3" "$4" "$tmp/new.json"
-PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/llint_check_compare.py" "$tmp/old.json" "$1" "$tmp/new.json" "$tmp/new.wm.jsonl"
+PYTHONPATH="$SCRIPT_DIR" python3 "$SCRIPT_DIR/llint_check_compare.py" "$tmp/old.json" "$tmp/old.wm.jsonl" "$tmp/new.json" "$tmp/new.wm.jsonl"
