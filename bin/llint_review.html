@@ -90,6 +90,8 @@ footer{font-size:12px;color:var(--sub);padding:8px 22px;border-top:1px solid var
 .over p{margin:0;color:var(--sub)}
 .err{color:var(--none);font-size:13px;margin-top:10px}
 kbd{font-family:inherit;font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fff}
+.tr{margin-top:10px;padding:8px 12px;border-left:3px solid #8250df;background:#f6f3fd;color:#1f2328;font-size:15px;line-height:1.7}
+.tr .trl{display:inline-block;margin-right:8px;padding:0 6px;border-radius:4px;background:#8250df;color:#fff;font-size:11px;vertical-align:2px}
 .about{background:#e6f0fb;color:#1f2328;font-size:14px;line-height:1.7;padding:9px 22px;border-bottom:1px solid #dde3e9}
 body.view .asking{display:none!important}
 </style>
@@ -116,6 +118,11 @@ body.view .asking{display:none!important}
 <footer class="asking"><span><kbd>Y</kbd> 認める</span><span><kbd>E</kbd> 直す</span><span><kbd>L</kbd> あとで</span><span><kbd>N</kbd> どれでもない</span><span><kbd>J</kbd> 次のまだへ</span><span>答えは 1 つずつ記録に足され、消えません。途中でやめても、次は続きから始まります</span></footer>
 <script>
 const D = __DATA__;
+// 訳（任意）: D.lang と D.tr = {title, sections: {名前: 訳}, props: {id: 訳した文}}。訳は表示だけで、署名は原文に付く。
+// 原文と訳文を常に両方見せる（2026-12-21 山田）。D.lang が "en" なら、画面の言葉も英語にする
+const TR = D.tr || null, EN = D.lang === "en";
+const L = (ja, en) => EN ? en : ja;
+const trp = id => TR && TR.props && TR.props[id];
 const S = Object.assign({}, D.status);
 const answered = {};
 const parentsOf = {};
@@ -128,11 +135,22 @@ const short = t => t.length > 34 ? t.slice(0, 34) + "…" : t;
 const esc = t => t.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])).replace(/`([^`]+)`/g, "<code>$1</code>");
 let sel = null;
 
-document.getElementById("title").textContent = D.title;
+document.getElementById("title").textContent = D.title + (TR && TR.title ? " — " + TR.title : "");
+if (EN) {
+  document.documentElement.lang = "en";
+  const set = (sel, html) => { const e = document.querySelector(sel); if (e) e.innerHTML = html; };
+  set(".legend", '<span><i class="dot ok"></i>Accepted</span><span><i class="dot changed"></i>Changed</span><span><i class="dot new"></i>New</span>');
+  set("#next", 'Next pending <kbd>J</kbd>'); set("#abort", "Stop here"); set("#finish", "Finish");
+  set("footer", '<span><kbd>Y</kbd> accept</span><span><kbd>E</kbd> edit</span><span><kbd>L</kbd> later</span><span><kbd>N</kbd> none of these</span><span><kbd>J</kbd> next pending</span><span>Each answer is added to the record one by one and never erased. If you stop, you continue from there next time</span>');
+  const sg = document.querySelector(".doc .asking"); if (sg) sg.firstChild.textContent = "　Signer ";
+}
 document.getElementById("signer").textContent = D.signer;
-document.getElementById("about").textContent = D.view
-  ? "AI が判断の土台にする文を、眺めるための画面です。見るだけで、何も変わりません。左の行を押すと、理由のつながりが見えます。"
-  : "AI が判断の土台にする文を、あなたが 1 行ずつ確かめる画面です。新しい行と、変わった行だけを聞きます。「認める」を押した行が、あなたの決めたことになります。";
+document.getElementById("about").textContent = (D.view
+  ? L("AI が判断の土台にする文を、眺めるための画面です。見るだけで、何も変わりません。左の行を押すと、理由のつながりが見えます。",
+      "A screen for reading the sentences the AI bases its judgments on. It only shows them; nothing changes. Click a line on the left to see how the reasons connect.")
+  : L("AI が判断の土台にする文を、あなたが 1 行ずつ確かめる画面です。新しい行と、変わった行だけを聞きます。「認める」を押した行が、あなたの決めたことになります。",
+      "A screen where you check, line by line, the sentences the AI bases its judgments on. It asks only about new and changed lines. A line you accept becomes your decision."))
+  + (TR ? L("（訳は表示だけです。認めるのは原文です。）", " (Translations are for display only. What you accept is the original text.)") : "");
 document.body.classList.toggle("view", !!D.view);
 
 function tree() {
@@ -141,7 +159,7 @@ function tree() {
     const n = s.ids.filter(pending).length;
     const sec = document.createElement("div"); sec.className = "sec";
     const open = n > 0 || s.ids.includes(sel);
-    sec.innerHTML = `<div class="row"><span class="tw ${open ? "open" : ""}">▶</span><span class="lbl">${s.name}</span>${n ? `<span class="cnt">${n}</span>` : ""}</div>`;
+    sec.innerHTML = `<div class="row"><span class="tw ${open ? "open" : ""}">▶</span><span class="lbl">${s.name}${TR && TR.sections && TR.sections[s.name] ? " / " + TR.sections[s.name] : ""}</span>${n ? `<span class="cnt">${n}</span>` : ""}</div>`;
     const kids = document.createElement("div"); kids.className = "kids" + (open ? " open" : "");
     for (const id of s.ids) kids.appendChild(node(id, 1));
     sec.firstChild.onclick = () => { kids.classList.toggle("open"); sec.querySelector(".tw").classList.toggle("open"); };
@@ -153,7 +171,7 @@ function node(id, depth) {
   const p = D.props[id], wrap = document.createElement("div");
   const sup = D.supports[id] || [];
   const r = document.createElement("div"); r.className = "row" + (id === sel ? " sel" : ""); r.dataset.id = id;
-  r.innerHTML = `<span class="tw">${sup.length && depth < 2 ? "▶" : ""}</span><i class="dot ${S[id]}"></i><span class="lbl">${short(p.text)}</span>`;
+  r.innerHTML = `<span class="tw">${sup.length && depth < 2 ? "▶" : ""}</span><i class="dot ${S[id]}"></i><span class="lbl">${short(trp(id) || p.text)}</span>`;
   wrap.appendChild(r);
   if (sup.length && depth < 2) {
     const k = document.createElement("div"); k.className = "kids";
@@ -172,28 +190,30 @@ function diff(a, b) {
 function show(id) {
   sel = id; const p = D.props[id];
   const sec = D.sections.find(s => s.ids.includes(id));
-  const st = S[id], label = {ok:"認めた", changed:"変わった", new:"新しい", fix:"直した", later:"あとで", none:"どれでもない"}[st];
+  const st = S[id], label = (EN ? {ok:"accepted", changed:"changed", new:"new", fix:"edited", later:"later", none:"none of these"}
+                                : {ok:"認めた", changed:"変わった", new:"新しい", fix:"直した", later:"あとで", none:"どれでもない"})[st];
   const body = p.kind === "rule" ? `<span class="fr">目的に適うには、</span>${esc(p.text)}<span class="fr">ことが要る。</span>` : esc(p.text) + "。";
-  const link = x => `<a data-go="${x}"><i class="dot ${S[x]}"></i><span>${esc(short(D.props[x].text))}</span></a>`;
+  const link = x => `<a data-go="${x}"><i class="dot ${S[x]}"></i><span>${esc(short(trp(x) || D.props[x].text))}</span></a>`;
   const up = D.supports[id] || [], down = parentsOf[id] || [];
   document.getElementById("view").innerHTML = `
-    <div class="crumb">${D.title} › <b>${sec.name}</b></div>
+    <div class="crumb">${D.title} › <b>${sec.name}${TR && TR.sections && TR.sections[sec.name] ? " / " + TR.sections[sec.name] : ""}</b></div>
     <div class="card">
-      <div class="meta"><span class="chip ${p.kind === "rule" ? "rule" : ""}">${{rule:"規則", fact:"事実", permit:"許可"}[p.kind]}</span><span class="chip ${st}">${label}</span><span class="id">${id}</span></div>
+      <div class="meta"><span class="chip ${p.kind === "rule" ? "rule" : ""}">${(EN ? {rule:"rule", fact:"fact", permit:"permission"} : {rule:"規則", fact:"事実", permit:"許可"})[p.kind]}</span><span class="chip ${st}">${label}</span><span class="id">${id}</span></div>
       <div class="text">${body}</div>
-      ${p.see ? `<div class="see">判例: ${esc(p.see)}</div>` : ""}
-      ${D.prev[id] ? `<div class="diff">前に認めた文との違い:<br>${diff(D.prev[id], p.text)}</div>` : ""}
+      ${trp(id) ? `<div class="tr"><span class="trl">${L("訳", "Translation")}</span>${esc(trp(id))}</div>` : ""}
+      ${p.see ? `<div class="see">${L("判例", "Precedent")}: ${esc(p.see)}</div>` : ""}
+      ${D.prev[id] ? `<div class="diff">${L("前に認めた文との違い", "Difference from the text you accepted before")}:<br>${diff(D.prev[id], p.text)}</div>` : ""}
       ${pending(id) && !D.view ? `<div class="choices">
-        <button class="ok" data-a="ok">認める<small>Y</small></button>
-        <button class="fix" data-a="fix">直す<small>E</small></button>
-        <button class="later" data-a="later">あとで<small>L</small></button>
-        <button class="none" data-a="none">どれでもない<small>N</small></button></div>
-        <div class="edit"><textarea>${p.text}</textarea><div class="hint">直した文は、あなたの言葉として記録されます。<kbd>Ctrl</kbd>+<kbd>Enter</kbd> で確定、<kbd>Esc</kbd> で選び直し。</div></div>`
-      : `<div class="done" style="color:${st === "ok" ? "var(--ok)" : "var(--sub)"}">${st === "ok" ? "✓ 認めた文です" : D.view ? "まだ認めていない文です" : "答え: " + label}${p.fixed ? `<div class="diff">直した文:<br>${diff(p.text, p.fixed)}</div>` : ""}</div>`}
+        <button class="ok" data-a="ok">${L("認める", "Accept")}<small>Y</small></button>
+        <button class="fix" data-a="fix">${L("直す", "Edit")}<small>E</small></button>
+        <button class="later" data-a="later">${L("あとで", "Later")}<small>L</small></button>
+        <button class="none" data-a="none">${L("どれでもない", "None of these")}<small>N</small></button></div>
+        <div class="edit"><textarea>${p.text}</textarea><div class="hint">${L("直した文は、あなたの言葉として記録されます。<kbd>Ctrl</kbd>+<kbd>Enter</kbd> で確定、<kbd>Esc</kbd> で選び直し。", "Your edited text is recorded as your own words. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to confirm, <kbd>Esc</kbd> to choose again. You may write in your language.")}</div></div>`
+      : `<div class="done" style="color:${st === "ok" ? "var(--ok)" : "var(--sub)"}">${st === "ok" ? L("✓ 認めた文です", "✓ Accepted") : D.view ? L("まだ認めていない文です", "Not accepted yet") : L("答え: ", "Answer: ") + label}${p.fixed ? `<div class="diff">${L("直した文", "Edited text")}:<br>${diff(p.text, p.fixed)}</div>` : ""}</div>`}
     </div>
     <div class="rel">
-      <div class="box"><h4>この命題を支える理由</h4>${up.map(link).join("") || '<div class="empty">ありません</div>'}</div>
-      <div class="box"><h4>この命題が支えるもの</h4>${down.map(link).join("") || '<div class="empty">ありません</div>'}</div>
+      <div class="box"><h4>${L("この命題を支える理由", "Reasons supporting this")}</h4>${up.map(link).join("") || `<div class="empty">${L("ありません", "None")}</div>`}</div>
+      <div class="box"><h4>${L("この命題が支えるもの", "What this supports")}</h4>${down.map(link).join("") || `<div class="empty">${L("ありません", "None")}</div>`}</div>
     </div>`;
   document.querySelectorAll("[data-go]").forEach(a => a.onclick = () => show(a.dataset.go));
   document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => answer(b.dataset.a));
@@ -216,7 +236,7 @@ function answer(a) {
 }
 async function send(a, text) {
   const id = sel, p = D.props[id];
-  if (a === "fix" && (!text || text === p.text)) { flash("直すときは、文を変えてください。"); return; }
+  if (a === "fix" && (!text || text === p.text)) { flash(L("直すときは、文を変えてください。", "To edit, change the text.")); return; }
   document.querySelectorAll(".choices button").forEach(b => b.disabled = true);
   try {
     const r = await post("/answer", {id, answer: a, new_text: text});
@@ -224,7 +244,7 @@ async function send(a, text) {
     S[id] = a; if (a === "fix") D.props[id] = Object.assign({}, p, {fixed: text});
     nextPending();
   } catch (e) {
-    flash("記録できませんでした: " + e.message + "（端末の道具が止まっていないか確かめてください）");
+    flash(L("記録できませんでした: ", "Could not record: ") + e.message + L("（端末の道具が止まっていないか確かめてください）", " (check that the tool in the terminal is still running)"));
     document.querySelectorAll(".choices button").forEach(b => b.disabled = false);
   }
 }
@@ -236,18 +256,18 @@ function flash(msg) {
 async function end(path) {
   if (D.view) return;
   const left = order.filter(pending).length;
-  if (path === "/finish" && left && !confirm(`まだ ${left} 件あります。ここでやめますか？`)) return;
+  if (path === "/finish" && left && !confirm(L(`まだ ${left} 件あります。ここでやめますか？`, `${left} lines are still pending. Stop here?`))) return;
   await post(path, {});
   finished = true;
-  document.getElementById("overh").textContent = path === "/finish" && !left ? "全部に答えました" : "途中でやめました";
-  document.getElementById("overp").textContent = "この画面は閉じてかまいません。続きは端末に出ています。";
+  document.getElementById("overh").textContent = path === "/finish" && !left ? L("全部に答えました", "All answered") : L("途中でやめました", "Stopped partway");
+  document.getElementById("overp").textContent = L("この画面は閉じてかまいません。続きは端末に出ています。", "You may close this screen. The rest is shown in the terminal.");
   document.getElementById("over").classList.add("on");
 }
 function nextPending() {
   const i = order.indexOf(sel);
   const n = [...order.slice(i + 1), ...order.slice(0, i + 1)].find(pending);
   show(n || sel);
-  if (!n) flash("まだの命題は、もうありません。画面の上の右端にある、青い「終える」を押してください。");
+  if (!n) flash(L("まだの命題は、もうありません。画面の上の右端にある、青い「終える」を押してください。", "No pending lines are left. Press the blue \"Finish\" at the top right."));
 }
 function progress() {
   const total = Object.keys(D.status).filter(k => D.status[k] !== "ok").length;
