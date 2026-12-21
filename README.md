@@ -1,4 +1,4 @@
-# llint — 論理 Lint の PoC
+# llint — 論理 Lint
 
 解説（JibunDev の系の地図）: [https://takamitsu-ishioka.github.io/systems/llint.html](https://takamitsu-ishioka.github.io/systems/llint.html)  
 構想から PoC まで: [論理 Lint を作ってみたら、設計が変わった](https://zenn.dev/kisaburo_y/articles/llint-design-changed-by-poc)（Zenn、2026-12）  
